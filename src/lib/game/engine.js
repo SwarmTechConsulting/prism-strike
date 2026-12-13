@@ -11,8 +11,10 @@ import {
   updateProjectiles,
 } from "./systems";
 import { updateBot } from "./bots";
-import { glowTexture, surface } from "./textures";
 import { installControls, readControls } from "./controls";
+import { buildHeroMesh } from "./heroMesh";
+import { buildSkyAndLights } from "./lighting";
+import { PALETTE } from "./visuals";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -86,7 +88,7 @@ export class GameEngine {
   // ---------------------------------------------------------------- scene
   initScene() {
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0xdfefff, 110, 300);
+    this.scene.fog = new THREE.Fog(0xe8ddf7, 150, 470);
 
     this.camera = new THREE.PerspectiveCamera(76, 1, 0.1, 700);
     this.camera.rotation.order = "YXZ";
@@ -96,83 +98,7 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-    const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(460, 24, 16),
-      new THREE.ShaderMaterial({
-        uniforms: {
-          topColor: { value: new THREE.Color("#7fd0ff") },
-          bottomColor: { value: new THREE.Color("#fff4d6") },
-        },
-        vertexShader: `
-          varying vec3 vPos;
-          void main() {
-            vPos = position;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }
-        `,
-        fragmentShader: `
-          uniform vec3 topColor;
-          uniform vec3 bottomColor;
-          varying vec3 vPos;
-          void main() {
-            float h = normalize(vPos).y * 0.5 + 0.5;
-            gl_FragColor = vec4(mix(bottomColor, topColor, smoothstep(0.0, 1.0, h)), 1.0);
-          }
-        `,
-        side: THREE.BackSide,
-        depthWrite: false,
-      }),
-    );
-    this.scene.add(sky);
-
-    const hemi = new THREE.HemisphereLight(0xd6ecff, 0xffe9bf, 0.95);
-    this.scene.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xfff2cf, 2.3);
-    sun.position.set(70, 95, 45);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1536, 1536);
-    sun.shadow.camera.left = -62;
-    sun.shadow.camera.right = 62;
-    sun.shadow.camera.top = 62;
-    sun.shadow.camera.bottom = -62;
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 260;
-    sun.shadow.bias = -0.0012;
-    sun.shadow.normalBias = 0.03;
-    this.scene.add(sun);
-    this.sun = sun;
-
-    const fill = new THREE.DirectionalLight(0xcfe6ff, 0.5);
-    fill.position.set(-60, 45, -70);
-    this.scene.add(fill);
-
-    // sun bloom in the sky
-    const sunGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glowTexture(),
-        color: 0xfff4d0,
-        transparent: true,
-        depthWrite: false,
-        fog: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    sunGlow.position.copy(sun.position).multiplyScalar(2.8);
-    sunGlow.scale.setScalar(210);
-    this.scene.add(sunGlow);
-
-    // prism corner lights: coloured bounce around the arena
-    [
-      [-34, 9, -34, 0xff5c8a],
-      [34, 9, -34, 0x22d3ee],
-      [-34, 9, 34, 0xa3e635],
-      [34, 9, 34, 0xa855f7],
-    ].forEach(([x, y, z, color]) => {
-      const light = new THREE.PointLight(color, 240, 74, 2);
-      light.position.set(x, y, z);
-      this.scene.add(light);
-    });
+    this.sun = buildSkyAndLights(this.scene);
 
     // beacon over the control point, tinted by whoever holds it
     this.zoneLight = new THREE.PointLight(0xffffff, 300, 52, 2);
@@ -191,14 +117,20 @@ export class GameEngine {
     ARENA.healthPackSpots.forEach((spot) => {
       const group = new THREE.Group();
       const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.62, 0.62, 0.62),
-        new THREE.MeshLambertMaterial({ color: 0x2ee6a8, emissive: 0x0f7a58 }),
+        new THREE.OctahedronGeometry(0.5, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xd8fff4,
+          roughness: 0.1,
+          metalness: 0.3,
+          emissive: 0x2ee6a8,
+          emissiveIntensity: 0.6,
+        }),
       );
       const barA = new THREE.Mesh(
         new THREE.BoxGeometry(0.4, 0.12, 0.08),
         new THREE.MeshBasicMaterial({ color: 0xffffff }),
       );
-      barA.position.z = 0.32;
+      barA.position.z = 0.54;
       const barB = barA.clone();
       barB.rotation.z = Math.PI / 2;
       group.add(box, barA, barB);
@@ -260,7 +192,13 @@ export class GameEngine {
     const group = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(0.13, 0.15, 0.55),
-      new THREE.MeshLambertMaterial({ color: 0x2b2440 }),
+      new THREE.MeshStandardMaterial({
+        color: PALETTE.shell,
+        roughness: 0.22,
+        metalness: 0.55,
+        emissive: PALETTE.lilac,
+        emissiveIntensity: 0.18,
+      }),
     );
     const accent = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.05, 0.24),
@@ -269,7 +207,13 @@ export class GameEngine {
     accent.position.set(0, 0.07, -0.06);
     const grip = new THREE.Mesh(
       new THREE.BoxGeometry(0.09, 0.18, 0.11),
-      new THREE.MeshLambertMaterial({ color: hero.color }),
+      new THREE.MeshStandardMaterial({
+        color: hero.color,
+        roughness: 0.3,
+        metalness: 0.4,
+        emissive: hero.color,
+        emissiveIntensity: 0.3,
+      }),
     );
     grip.position.set(0, -0.13, 0.11);
     group.add(body, accent, grip);
@@ -334,106 +278,7 @@ export class GameEngine {
   }
 
   createBotMesh(hero, team) {
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.38, 0.8, 4, 10),
-      new THREE.MeshStandardMaterial({
-        color: hero.color,
-        map: surface("suit"),
-        roughness: 0.55,
-        metalness: 0.14,
-        emissive: new THREE.Color(hero.color),
-        emissiveIntensity: 0.14,
-      }),
-    );
-    body.position.y = 1.02;
-    body.castShadow = true;
-    group.add(body);
-
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.27, 12, 10),
-      new THREE.MeshLambertMaterial({ color: 0xffe2c4 }),
-    );
-    head.position.y = 1.7;
-    head.castShadow = true;
-    group.add(head);
-
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.12, 0.12),
-      new THREE.MeshBasicMaterial({ color: hero.glow }),
-    );
-    visor.position.set(0, 1.72, 0.24);
-    group.add(visor);
-
-    const shoulders = new THREE.Mesh(
-      new THREE.BoxGeometry(0.96, 0.2, 0.42),
-      new THREE.MeshLambertMaterial({ color: hero.glow }),
-    );
-    shoulders.position.y = 1.42;
-    shoulders.castShadow = true;
-    group.add(shoulders);
-
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.45, 0.58, 20),
-      new THREE.MeshBasicMaterial({
-        color: TEAM_COLORS[team],
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.03;
-    group.add(ring);
-
-    // class silhouette details
-    if (hero.className === "fighter") {
-      [-0.46, 0.46].forEach((x) => {
-        const pad = new THREE.Mesh(
-          new THREE.BoxGeometry(0.26, 0.16, 0.36),
-          new THREE.MeshStandardMaterial({
-            color: hero.glow,
-            roughness: 0.35,
-            metalness: 0.4,
-          }),
-        );
-        pad.position.set(x, 1.44, 0);
-        pad.castShadow = true;
-        group.add(pad);
-      });
-    } else if (hero.className === "mage") {
-      const cape = new THREE.Mesh(
-        new THREE.BoxGeometry(0.64, 1.05, 0.08),
-        new THREE.MeshStandardMaterial({ color: hero.glow, roughness: 0.75 }),
-      );
-      cape.position.set(0, 1.0, -0.34);
-      cape.rotation.x = 0.1;
-      cape.castShadow = true;
-      group.add(cape);
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.13, 10, 8),
-        new THREE.MeshBasicMaterial({ color: hero.glow }),
-      );
-      orb.position.set(0.52, 1.6, 0.12);
-      group.add(orb);
-    } else {
-      const pack = new THREE.Mesh(
-        new THREE.BoxGeometry(0.54, 0.52, 0.24),
-        new THREE.MeshStandardMaterial({ color: hero.glow, roughness: 0.5, metalness: 0.2 }),
-      );
-      pack.position.set(0, 1.18, -0.36);
-      pack.castShadow = true;
-      const cross = new THREE.Mesh(
-        new THREE.BoxGeometry(0.09, 0.32, 0.06),
-        new THREE.MeshBasicMaterial({ color: 0xff4d6d }),
-      );
-      cross.position.set(0, 1.2, -0.5);
-      const crossB = cross.clone();
-      crossB.rotation.z = Math.PI / 2;
-      group.add(pack, cross, crossB);
-    }
-
-    return group;
+    return buildHeroMesh(hero, team);
   }
 
   // ---------------------------------------------------------------- events

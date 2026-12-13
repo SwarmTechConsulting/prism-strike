@@ -141,8 +141,122 @@ const glow = (ctx, s) => {
   ctx.fillRect(0, 0, s, s);
 };
 
-const PAINTERS = { grass, stone, panel, tiles, suit, glow };
-const SIZES = { grass: 256, stone: 256, panel: 256, tiles: 256, suit: 128, glow: 128 };
+const pearl = (ctx, s) => {
+  const grad = ctx.createLinearGradient(0, 0, s, s);
+  grad.addColorStop(0, "#ffffff");
+  grad.addColorStop(0.48, "#f6f2ff");
+  grad.addColorStop(1, "#fff8f3");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+  for (let i = 0; i < 18; i += 1) {
+    ctx.strokeStyle = `rgba(${176 + Math.random() * 40}, ${168 + Math.random() * 40}, 255, ${
+      0.04 + Math.random() * 0.07
+    })`;
+    ctx.lineWidth = 1 + Math.random() * 3;
+    const x = Math.random() * s;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + 26, s * 0.34, x - 26, s * 0.66, x + 10, s);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 900; i += 1) {
+    ctx.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.5})`;
+    ctx.fillRect(Math.random() * s, Math.random() * s, 1, 1);
+  }
+};
+
+const frost = (ctx, s) => {
+  const grad = ctx.createLinearGradient(0, 0, 0, s);
+  grad.addColorStop(0, "#f7fbff");
+  grad.addColorStop(0.5, "#e8f1ff");
+  grad.addColorStop(1, "#f3ecff");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+  for (let i = 0; i < 10; i += 1) {
+    ctx.fillStyle = `rgba(255,255,255,${0.06 + Math.random() * 0.1})`;
+    ctx.fillRect((i * s) / 10, 0, s / 26, s);
+  }
+  ctx.strokeStyle = "rgba(140, 160, 210, 0.28)";
+  ctx.lineWidth = 3;
+  for (let i = 1; i < 4; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(0, (i * s) / 4);
+    ctx.lineTo(s, (i * s) / 4);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.75)";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(0, 6);
+  ctx.lineTo(s, 6);
+  ctx.stroke();
+};
+
+const water = (ctx, s) => {
+  const grad = ctx.createLinearGradient(0, 0, 0, s);
+  grad.addColorStop(0, "#dff4ff");
+  grad.addColorStop(0.55, "#cfe9fb");
+  grad.addColorStop(1, "#e6f0ff");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+  for (let i = 0; i < 26; i += 1) {
+    ctx.strokeStyle = `rgba(255,255,255,${0.08 + Math.random() * 0.16})`;
+    ctx.lineWidth = 1 + Math.random() * 2.5;
+    const y = Math.random() * s;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(s * 0.3, y - 10, s * 0.6, y + 12, s, y - 4);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 8; i += 1) {
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(s * 0.5, s * 0.5, 10 + i * 16, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+};
+
+const terrace = (ctx, s) => {
+  ctx.fillStyle = "#fbf8f4";
+  ctx.fillRect(0, 0, s, s);
+  const step = s / 3;
+  for (let i = 0; i < 3; i += 1) {
+    for (let j = 0; j < 3; j += 1) {
+      const v = 246 + Math.floor(Math.random() * 8);
+      ctx.fillStyle = `rgb(${v}, ${v - 4}, ${v - 10})`;
+      ctx.fillRect(i * step + 2, j * step + 2, step - 4, step - 4);
+    }
+  }
+  ctx.strokeStyle = "rgba(186, 176, 206, 0.35)";
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 3; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(i * step, 0);
+    ctx.lineTo(i * step, s);
+    ctx.moveTo(0, i * step);
+    ctx.lineTo(s, i * step);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 700; i += 1) {
+    ctx.fillStyle = `rgba(160,150,190,${0.05 + Math.random() * 0.1})`;
+    ctx.fillRect(Math.random() * s, Math.random() * s, 1, 1);
+  }
+};
+
+const PAINTERS = { grass, stone, panel, tiles, suit, glow, pearl, frost, water, terrace };
+const SIZES = {
+  grass: 256,
+  stone: 256,
+  panel: 256,
+  tiles: 256,
+  suit: 128,
+  glow: 128,
+  pearl: 256,
+  frost: 256,
+  water: 512,
+  terrace: 256,
+};
 
 export function surface(kind, repeat = 1) {
   const source = build(kind, SIZES[kind] || 256, PAINTERS[kind] || stone);
