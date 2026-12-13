@@ -264,6 +264,11 @@ export class GameEngine {
       target: null,
       thinkT: rand(0, 0.4),
       strafeDir: Math.random() > 0.5 ? 1 : -1,
+      underFireT: 0,
+      aimT: 0,
+      strafeT: 0,
+      jumpCd: 0,
+      coverPos: null,
       pref: hero.className === "fighter" ? 7 : hero.className === "mage" ? 22 : 14,
       mesh: null,
     };
@@ -576,8 +581,14 @@ export class GameEngine {
     } else if (kind === "beam") {
       this.castBeam(p, dir, 220);
     } else if (kind === "barrage") {
-      const isGear = p.hero.id === "gearwork";
-      this.spawnBarrage(aimPoint, p, isGear ? 6 : 10, isGear ? 60 : 70);
+      this.spawnBarrage(aimPoint, p, 10, 70);
+    } else if (kind === "turret") {
+      this.spawnTurret(p);
+      this.combatants.forEach((e) => {
+        if (e.team !== p.team || !e.alive) return;
+        if (e.pos.distanceTo(p.pos) < 10) e.shield = Math.max(e.shield, 40);
+      });
+      this.addRing(p.pos, p.hero.color, 10, 0.5);
     } else if (kind === "teamHeal") {
       this.combatants.forEach((e) => {
         if (e.team !== p.team || !e.alive) return;
@@ -676,6 +687,50 @@ export class GameEngine {
     });
   }
 
+  // Gearwork's ultimate: a stationary arc turret with a friendly shield pulse
+  spawnTurret(owner) {
+    const group = new THREE.Group();
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.34, 0.52, 0.7, 12),
+      new THREE.MeshStandardMaterial({ color: 0xf4f1ff, roughness: 0.28, metalness: 0.55 }),
+    );
+    base.position.y = -0.72;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.44, 0.05, 6, 20),
+      new THREE.MeshBasicMaterial({ color: owner.hero.glow }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.34;
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(0.3, 12, 10),
+      new THREE.MeshLambertMaterial({ color: owner.hero.color }),
+    );
+    const barrel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 0.14, 0.72),
+      new THREE.MeshStandardMaterial({ color: 0xd9d3ff, roughness: 0.22, metalness: 0.65 }),
+    );
+    barrel.position.set(0, 0, 0.36);
+    group.add(base, ring, core, barrel);
+    group.position.set(owner.pos.x, owner.pos.y + 1.15, owner.pos.z);
+    this.scene.add(group);
+    this.drones.push({
+      mesh: group,
+      pos: group.position.clone(),
+      team: owner.team,
+      ownerId: owner.id,
+      life: 12,
+      fireCd: 0.5,
+      color: owner.hero.color,
+      glow: owner.hero.glow,
+      home: group.position.clone(),
+      fixed: true,
+      cadence: 0.4,
+      damage: 11,
+      spin: 0.8,
+    });
+    this.addRing(owner.pos, owner.hero.color, 7, 0.45);
+  }
+
   spawnMine(owner, pos) {
     const mesh = new THREE.Mesh(
       new THREE.CylinderGeometry(0.36, 0.42, 0.16, 12),
@@ -693,7 +748,8 @@ export class GameEngine {
     });
   }
 
-  spawnHealField(owner) {
+  spawnHealField(owner, at) {
+    const spot = at || owner.pos;
     const disc = new THREE.Mesh(
       new THREE.CircleGeometry(9, 36),
       new THREE.MeshBasicMaterial({
@@ -704,9 +760,9 @@ export class GameEngine {
       }),
     );
     disc.rotation.x = -Math.PI / 2;
-    disc.position.set(owner.pos.x, owner.pos.y + 0.06, owner.pos.z);
+    disc.position.set(spot.x, spot.y + 0.06, spot.z);
     this.scene.add(disc);
-    this.fields.push({ disc, pos: owner.pos.clone(), team: owner.team, life: 5, color: 0x22d3a8 });
+    this.fields.push({ disc, pos: spot.clone(), team: owner.team, life: 5, color: 0x22d3a8 });
   }
 
   // ---------------------------------------------------------------- physics
@@ -847,6 +903,9 @@ export class GameEngine {
     if (target.isPlayer) {
       this.hurtTick += 1;
       this.hurtAmount = Math.min(1, this.hurtAmount + amount / 110);
+    } else {
+      // bots feel the pressure and will look for cover
+      target.underFireT = 2.2;
     }
     if (target.hp <= 0) this.kill(target, attacker);
   }

@@ -95,8 +95,8 @@ export function updateDrones(engine, dt) {
     const d = engine.drones[i];
     d.life -= dt;
     d.fireCd -= dt;
-    d.mesh.rotation.y += dt * 2;
-    d.mesh.position.y = d.home.y + Math.sin(engine.elapsed * 3) * 0.18;
+    d.mesh.rotation.y += dt * (d.spin || 2);
+    if (!d.fixed) d.mesh.position.y = d.home.y + Math.sin(engine.elapsed * 3) * 0.18;
 
     let nearest = null;
     let nd = Infinity;
@@ -109,8 +109,12 @@ export function updateDrones(engine, dt) {
       }
     });
 
+    if (nearest && d.fixed) {
+      d.mesh.lookAt(nearest.pos.x, d.mesh.position.y, nearest.pos.z);
+    }
+
     if (nearest && d.fireCd <= 0) {
-      d.fireCd = 0.62;
+      d.fireCd = d.cadence || 0.62;
       const origin = d.pos.clone();
       const aim = nearest.pos.clone().setY(nearest.pos.y + 1);
       const dir = aim.sub(origin).normalize();
@@ -118,7 +122,7 @@ export function updateDrones(engine, dt) {
       engine.addTracer(origin, hit.point, d.glow);
       if (hit.type === "entity") {
         const owner = engine.combatants.find((c) => c.id === d.ownerId) || null;
-        engine.applyDamage(hit.entity, 12, owner);
+        engine.applyDamage(hit.entity, d.damage || 12, owner);
       }
     }
 
@@ -171,17 +175,18 @@ export function updateFields(engine, dt) {
   }
 }
 
+// Nova's Iron Hurricane: works for the player and for bots wearing the same ult
 export function updateAura(engine, dt) {
-  const p = engine.player;
-  if (p.buff.auraT <= 0 || !p.alive) return;
-  p.buff.auraT -= dt;
-  p.buff.auraTick -= dt;
-  if (p.buff.auraTick <= 0) {
-    p.buff.auraTick = 0.5;
+  engine.combatants.forEach((c) => {
+    if (c.buff.auraT <= 0 || !c.alive) return;
+    c.buff.auraT -= dt;
+    c.buff.auraTick -= dt;
+    if (c.buff.auraTick > 0) return;
+    c.buff.auraTick = 0.5;
     engine.combatants.forEach((e) => {
-      if (!e.alive || e.team === p.team) return;
-      if (e.pos.distanceTo(p.pos) < 7) engine.applyDamage(e, 35, p);
+      if (!e.alive || e.team === c.team) return;
+      if (e.pos.distanceTo(c.pos) < 7) engine.applyDamage(e, 35, c);
     });
-    engine.addRing(p.pos, p.hero.color, 7.5, 0.35);
-  }
+    engine.addRing(c.pos, c.hero.color, 7.5, 0.35);
+  });
 }

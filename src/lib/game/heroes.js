@@ -270,9 +270,10 @@ export const HEROES = [
       detail: "Drops a proximity mine that detonates for 70 and slows.",
     },
     ultimate: {
-      name: "Cogstorm Barrage",
-      kind: "barrage",
-      detail: "Six cluster charges rain on the aim point for 60 area damage each.",
+      name: "Cogstorm Turret",
+      kind: "turret",
+      detail:
+        "Deploys a stationary arc turret that fires on enemies for twelve seconds and shields nearby allies for 40.",
     },
     stats: { impact: 6, mobility: 5, support: 9 },
   },
