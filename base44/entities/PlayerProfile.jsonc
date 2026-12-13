@@ -1,0 +1,77 @@
+{
+  "type": "object",
+  "name": "PlayerProfile",
+  "description": "Persistent career record for one player",
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "description": "Shown in the lobby and on the scoreboard"
+    },
+    "level": {
+      "type": "number",
+      "default": 1
+    },
+    "xp": {
+      "type": "number",
+      "default": 0
+    },
+    "matches_played": {
+      "type": "number",
+      "default": 0
+    },
+    "wins": {
+      "type": "number",
+      "default": 0
+    },
+    "losses": {
+      "type": "number",
+      "default": 0
+    },
+    "kills": {
+      "type": "number",
+      "default": 0
+    },
+    "deaths": {
+      "type": "number",
+      "default": 0
+    },
+    "damage_dealt": {
+      "type": "number",
+      "default": 0
+    },
+    "ultimates_used": {
+      "type": "number",
+      "default": 0
+    },
+    "best_streak": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}
