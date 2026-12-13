@@ -34,10 +34,15 @@ Controls: WASD move, Shift sprint, Ctrl or C crouch and slide, Space jump, left 
 Runs an all-bot 3v3 (random heroes, role-locked) with no window and exits 0 when the navmesh bakes and bots trade kills:
 
 ```sh
+godot --headless --path godot --import   # first run on a fresh clone, or after adding scripts or models
 godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 ```
 
 To capture a screenshot (needs a display): `-- --screenshot=out.png` shows hero select, and adding `--hero=cinder` captures a first-person view.
+
+## Hero models
+
+Put a model at `art/heroes/<hero_id>.glb` and that hero uses it in place of the placeholder capsule. See [art/heroes/README.md](art/heroes/README.md) for scale, facing and animation names.
 
 ## Hero data
 
