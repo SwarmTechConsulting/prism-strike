@@ -1,5 +1,5 @@
 extends Node3D
-## Phase 0 match: one player (blue) with two bot allies against three red bots,
+## Match: one player (blue) with two bot allies against three red bots,
 ## Respawn Clash rules from data/modes.json. Also runs headless as an all-bot
 ## smoke test:  godot --headless --path godot -- --autotest --seconds=90
 
@@ -21,8 +21,10 @@ var nav_region: NavigationRegion3D
 var _autotest := false
 var _autotest_seconds := 90.0
 var _screenshot_path := ""
+var _start_hero := ""
 var _spectator: Camera3D
 var _name_idx := 0
+var _health_packs: Array[Area3D] = []
 
 
 func _ready() -> void:
@@ -35,6 +37,8 @@ func _ready() -> void:
 			_autotest_seconds = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--screenshot="):
 			_screenshot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--hero="):
+			_start_hero = arg.get_slice("=", 1)
 
 	_build_environment()
 	nav_region = Arena.new().build(self)
@@ -51,8 +55,10 @@ func _ready() -> void:
 	hud.hero_chosen.connect(start_match)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 
-	if _autotest or _screenshot_path != "":
+	if _autotest:
 		start_match("")
+	elif _start_hero != "":
+		start_match(_start_hero)
 
 
 # ------------------------------------------------------------------ setup
@@ -119,20 +125,19 @@ func _build_health_packs() -> void:
 		area.set_meta("ready", true)
 		area.body_entered.connect(_on_health_pack.bind(area, mesh))
 		add_child(area)
+		_health_packs.append(area)
 
 
 func start_match(hero_id: String) -> void:
-	var blue_bots := ["prism", "bulwark"]
+	# Role lock: each team fields one fighter, one mage and one healer.
+	var blue_bots := _role_locked_roster(hero_id)
 	if hero_id != "":
 		player = Player.new()
 		player.setup(self, hero_id, "blue", "You")
 		_add_combatant(player)
-		blue_bots = ["prism", "bulwark"] if hero_id == "bulwark" else ["bulwark", "prism"]
-	else:
-		blue_bots = ["bulwark", "prism", "bulwark"]
 	for h in blue_bots:
 		_add_bot(h, "blue")
-	for h in ["prism", "bulwark", "prism"]:
+	for h in _role_locked_roster(""):
 		_add_bot(h, "red")
 	for c in combatants:
 		var at := spawn_point(c.team)
@@ -143,6 +148,34 @@ func start_match(hero_id: String) -> void:
 	hud.set_in_match(true)
 	if player and not _autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Picks a random hero for every role the team still needs.
+func _role_locked_roster(taken_hero: String) -> Array[String]:
+	var taken_class: String = HeroDB.get_hero(taken_hero).get("className", "") if taken_hero != "" else ""
+	var roster: Array[String] = []
+	for cls in ["fighter", "mage", "healer"]:
+		if cls == taken_class:
+			continue
+		var options: Array = HeroDB.heroes.values().filter(func(h): return h.get("className", "") == cls)
+		roster.append(options.pick_random().get("id", "bulwark"))
+	return roster
+
+
+func enemies_of(c: Combatant) -> Array[Combatant]:
+	var out: Array[Combatant] = []
+	for e in combatants:
+		if e.alive and e.team != c.team:
+			out.append(e)
+	return out
+
+
+func allies_of(c: Combatant) -> Array[Combatant]:
+	var out: Array[Combatant] = []
+	for e in combatants:
+		if e.alive and e.team == c.team:
+			out.append(e)
+	return out
 
 
 func _add_bot(hero_id: String, team: String) -> void:
@@ -185,12 +218,18 @@ func _physics_process(delta: float) -> void:
 	elif _autotest and elapsed >= _autotest_seconds:
 		_end_match()
 
-	if _screenshot_path != "" and elapsed > 6.0:
+	if _screenshot_path != "" and elapsed > 4.0:
+		_take_screenshot()
+
+
+func _process_screenshot_on_menu() -> void:
+	if _screenshot_path != "" and state == "select" and Engine.get_process_frames() > 30:
 		_take_screenshot()
 
 
 func _process(delta: float) -> void:
 	hud.update_hud(delta)
+	_process_screenshot_on_menu()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -206,8 +245,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, lethal: bool) -> void:
 	if attacker and attacker == player:
 		hud.hit_marker(head, lethal)
+		_damage_number(victim.global_position + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
+		play_ui("kill" if lethal else ("headshot" if head else "hit"))
 	if victim == player:
-		hud.hurt(amount)
+		hud.hurt(amount, attacker.global_position if attacker else victim.global_position)
+		play_ui("hurt")
 
 
 func _on_died(victim: Combatant, killer: Combatant) -> void:
@@ -225,12 +267,55 @@ func has_line_of_sight(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
-func area_damage(center: Vector3, radius: float, damage: float, owner_c: Combatant) -> void:
-	for e in combatants:
-		if not e.alive or e.team == owner_c.team:
-			continue
-		if e.global_position.distance_to(center) < radius and has_line_of_sight(center + Vector3(0, 1, 0), e.global_position + Vector3(0, 1, 0)):
+func area_damage(center: Vector3, radius: float, damage: float, owner_c: Combatant, need_los := true) -> void:
+	for e in enemies_of(owner_c):
+		if e.global_position.distance_to(center) < radius and (not need_los or has_line_of_sight(center + Vector3(0, 1, 0), e.global_position + Vector3(0, 1, 0))):
 			e.take_damage(damage, owner_c, false)
+
+
+## Burst damage that drops to 70% at the edge, as in the web prototype. `slow` seconds of slow.
+func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow := 0.0) -> void:
+	for e in enemies_of(owner_c):
+		var centre := e.global_position + Vector3(0, 0.9, 0)
+		var d := centre.distance_to(at)
+		if d <= radius and has_line_of_sight(at + Vector3(0, 0.3, 0), centre):
+			e.take_damage(damage * (1.0 - 0.3 * d / radius), owner_c, false)
+			if slow > 0.0:
+				e.slow_t = maxf(e.slow_t, slow)
+	spawn_ring(Vector3(at.x, 0.0, at.z), Color(owner_c.hero.get("color", "#ffffff")), radius * 2.1)
+	play_sfx("explosion", at)
+
+
+func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3) -> void:
+	var p := Projectile.new()
+	add_child(p)
+	p.setup(self, owner_c, at, vel, damage, radius, homing, gravity, size)
+
+
+func spawn_barrage(owner_c: Combatant, center: Vector3, count: int, damage: float) -> void:
+	for i in count:
+		var target := center + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
+		var start := target + Vector3(randf_range(-5, 5), 30.0 + randf_range(0, 8), randf_range(-5, 5))
+		var vel := Vector3(target.x - start.x, -30.0, target.z - start.z)
+		spawn_projectile(owner_c, start, vel, damage, 4.6, false, 16.0, 0.45)
+
+
+func spawn_heal_field(owner_c: Combatant, at: Vector3) -> void:
+	var f := HealField.new()
+	add_child(f)
+	f.setup(self, owner_c, at)
+
+
+func spawn_mine(owner_c: Combatant, at: Vector3) -> void:
+	var m := SnareMine.new()
+	add_child(m)
+	m.setup(self, owner_c, at)
+
+
+func spawn_turret(owner_c: Combatant, at: Vector3) -> void:
+	var d := WispDrone.new()
+	add_child(d)
+	d.setup(self, owner_c, at + Vector3(0, 1.15, 0), true)
 
 
 func cast_beam(owner_c: Combatant, origin: Vector3, dir: Vector3, damage: float) -> void:
@@ -256,6 +341,19 @@ func spawn_drone(owner_c: Combatant, forward: Vector3) -> void:
 	d.setup(self, owner_c, owner_c.global_position + Vector3(0, 1.9, 0) + forward * 1.8)
 
 
+## The nearest health pack that is ready, or Vector3.INF if none are.
+func nearest_health_pack(from: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_d := INF
+	for a in _health_packs:
+		if a.get_meta("ready"):
+			var d := from.distance_to(a.global_position)
+			if d < best_d:
+				best_d = d
+				best = Vector3(a.global_position.x, 0.0, a.global_position.z)
+	return best
+
+
 func _on_health_pack(body: Node3D, area: Area3D, mesh: MeshInstance3D) -> void:
 	if not (body is Combatant) or not area.get_meta("ready"):
 		return
@@ -271,6 +369,56 @@ func _on_health_pack(body: Node3D, area: Area3D, mesh: MeshInstance3D) -> void:
 
 
 # ------------------------------------------------------------------ effects
+const MAX_VOICES := 24
+var _voices := 0
+var _headless := DisplayServer.get_name() == "headless"  # no audio device in CI or smoke tests
+
+
+func play_sfx(sound: String, at: Vector3) -> void:
+	if _voices >= MAX_VOICES or _headless:
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = Sfx.get_stream(sound)
+	p.unit_size = 12.0
+	p.max_distance = 120.0
+	p.position = at
+	add_child(p)
+	_voices += 1
+	p.finished.connect(func():
+		_voices -= 1
+		p.queue_free())
+	p.play()
+
+
+func play_ui(sound: String) -> void:
+	if _headless:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = Sfx.get_stream(sound)
+	p.volume_db = -4.0
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+func _damage_number(at: Vector3, amount: float, head: bool) -> void:
+	var l := Label3D.new()
+	l.text = str(int(round(amount)))
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = true
+	l.pixel_size = 0.0009
+	l.font_size = 40 if head else 30
+	l.outline_size = 8
+	l.modulate = Color("ffd166") if head else Color.WHITE
+	l.position = at
+	add_child(l)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", at.y + 0.9, 0.7)
+	tw.tween_property(l, "modulate:a", 0.0, 0.7).set_delay(0.25)
+	tw.chain().tween_callback(l.queue_free)
+
+
 func spawn_tracer(from: Vector3, to: Vector3, color: Color) -> void:
 	_spawn_line(from, to, color, 0.03, 0.12)
 
@@ -323,6 +471,10 @@ func _end_match() -> void:
 	var winner := "draw"
 	if score.blue != score.red:
 		winner = "blue" if score.blue > score.red else "red"
+	if combatants.is_empty():
+		push_error("Match ended with no combatants")
+		get_tree().quit(1)
+		return
 	var mvp: Combatant = combatants[0]
 	for c in combatants:
 		if c.kills > mvp.kills or (c.kills == mvp.kills and c.damage_dealt > mvp.damage_dealt):
@@ -348,6 +500,7 @@ func _report_and_quit() -> void:
 		print("AUTOTEST %s team=%s hero=%s kills=%d deaths=%d damage=%d pos=%s" % [c.display_name, c.team, c.hero.get("id", ""), c.kills, c.deaths, int(c.damage_dealt), c.global_position.snapped(Vector3.ONE * 0.1)])
 	var ok := polys > 0 and total_kills > 0 and total_damage > 0.0
 	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
+	Sfx.clear()
 	get_tree().quit(0 if ok else 1)
 
 

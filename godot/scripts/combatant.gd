@@ -46,6 +46,11 @@ var fire_cd := 0.0
 var ability_cd := 0.0
 var ult_charge := 0.0
 var buff_t := 0.0  # Kinetic Overdrive: speed and damage buff
+var shield := 0.0  # overshield from Aegis Bloom and the Cogstorm Turret, absorbed first
+var slow_t := 0.0  # Snare Mine slow
+var aura_t := 0.0  # Iron Hurricane
+var _aura_tick := 0.0
+var last_attacker_pos := Vector3.ZERO
 
 var dash_t := 0.0
 var dash_dir := Vector3.ZERO
@@ -176,6 +181,14 @@ func tick_timers(delta: float) -> void:
 	fire_cd = maxf(0.0, fire_cd - delta)
 	ability_cd = maxf(0.0, ability_cd - delta)
 	buff_t = maxf(0.0, buff_t - delta)
+	slow_t = maxf(0.0, slow_t - delta)
+	if aura_t > 0.0 and alive:
+		aura_t -= delta
+		_aura_tick -= delta
+		if _aura_tick <= 0.0:
+			_aura_tick = 0.5
+			game.area_damage(global_position, 7.0, 35.0, self, false)
+			game.spawn_ring(global_position, Color(hero.get("color", "#ffffff")), 7.5)
 	spawn_guard_t = maxf(0.0, spawn_guard_t - delta)
 	if reload_t > 0.0:
 		reload_t -= delta
@@ -192,7 +205,7 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 	jump_buffer_t = JUMP_BUFFER if want_jump else maxf(0.0, jump_buffer_t - delta)
 
 	var base_speed := float(hero.get("speed", 6.0))
-	var speed_mult := 1.35 if buff_t > 0.0 else 1.0
+	var speed_mult := (1.35 if buff_t > 0.0 else 1.0) * (0.6 if slow_t > 0.0 else 1.0)
 	var horizontal := Vector3(velocity.x, 0, velocity.z)
 
 	if dash_t > 0.0:
@@ -305,10 +318,17 @@ func fire() -> void:
 		if i == 0 or pellets <= 3:
 			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color)
 
+	game.play_sfx(weapon.get("type", "auto"), origin)
+	on_fired()
 	ammo -= 1
 	fire_cd = float(weapon.get("cooldown", 0.5))
 	if ammo <= 0:
 		start_reload()
+
+
+## Hook for the player's camera recoil.
+func on_fired() -> void:
+	pass
 
 
 func _falloff(dist: float, weapon_range: float) -> float:
@@ -322,40 +342,84 @@ func _falloff(dist: float, weapon_range: float) -> float:
 
 
 # ------------------------------------------------------------------ abilities
+## Ability and ultimate numbers match the web prototype (engine.js and systems.js).
 func use_ability() -> bool:
 	if not alive or ability_cd > 0.0:
 		return false
-	var kind: String = hero.get("ability", {}).get("kind", "")
-	match kind:
-		"dash":
+	var color := Color(hero.get("color", "#ffffff"))
+	match hero.get("ability", {}).get("kind", ""):
+		"dash":  # Bulwark: Ram Plate
 			dash_t = DASH_TIME
 			dash_dir = flat_forward()
 			dash_hits.clear()
-		"drone":
+			game.spawn_ring(global_position, color, 4.0)
+		"drone":  # Prism: Wisp Drone
 			game.spawn_drone(self, flat_forward())
+			game.spawn_ring(global_position, color, 4.0)
+		"slam":  # Nova: Shockwave Palm, 45 damage in 7 m and a shove
+			for e in game.enemies_of(self):
+				var off: Vector3 = e.global_position - global_position
+				if off.length() < 7.0 and game.has_line_of_sight(global_position + Vector3.UP, e.global_position + Vector3.UP):
+					e.take_damage(45.0, self, false)
+					off.y = 0
+					e.velocity += off.normalized() * 14.0 + Vector3(0, 5.0, 0)
+			game.spawn_ring(global_position, color, 9.0)
+		"orb":  # Cinder: Seeker Orb, slow homing burst for 55
+			game.spawn_projectile(self, aim_origin() + aim_direction(), aim_direction() * 30.0, 55.0, 4.5, true, 0.0)
+		"healField":  # Aegis: Bloom Field, 12 per second for 5 s in 9 m
+			game.spawn_heal_field(self, global_position)
+		"mine":  # Gearwork: Snare Mine, 70 and a slow
+			game.spawn_mine(self, global_position)
 		_:
-			return false  # other heroes' abilities arrive in Phase 1
+			return false
 	ability_cd = float(hero.get("ability", {}).get("cooldown", 10))
-	game.spawn_ring(global_position, Color(hero.get("color", "#ffffff")), 4.0)
+	game.play_sfx("ability", global_position)
 	return true
 
 
 func use_ultimate() -> bool:
 	if not alive or ult_charge < 100.0:
 		return false
-	var kind: String = hero.get("ultimate", {}).get("kind", "")
-	match kind:
-		"overdrive":
+	var color := Color(hero.get("color", "#ffffff"))
+	match hero.get("ultimate", {}).get("kind", ""):
+		"overdrive":  # Bulwark: Kinetic Overdrive
 			game.area_damage(global_position, 9.0, 60.0, self)
 			buff_t = 8.0
-			game.spawn_ring(global_position, Color(hero.get("color", "#ffffff")), 15.0)
-		"beam":
+			game.spawn_ring(global_position, color, 15.0)
+		"beam":  # Prism: Starfall Lance
 			game.cast_beam(self, aim_origin(), aim_direction(), 220.0)
+		"aura":  # Nova: Iron Hurricane, 35 every half second for 5 s
+			aura_t = 5.0
+			_aura_tick = 0.0
+		"barrage":  # Cinder: Meteor Chorus, ten meteors for 70 each
+			game.spawn_barrage(self, ult_aim_point(), 10, 70.0)
+		"turret":  # Gearwork: Cogstorm Turret, plus 40 shield to nearby allies
+			game.spawn_turret(self, global_position + flat_forward() * 1.5)
+			for a in game.allies_of(self):
+				if a.global_position.distance_to(global_position) < 10.0:
+					a.shield = maxf(a.shield, 40.0)
+			game.spawn_ring(global_position, color, 10.0)
+		"teamHeal":  # Aegis: Aegis Bloom, 160 heal and 60 overshield to every ally
+			for a in game.allies_of(self):
+				a.heal(160.0)
+				a.shield = maxf(a.shield, 60.0)
+				game.spawn_ring(a.global_position, Color("22d3a8"), 4.0)
 		_:
 			return false
 	ult_charge = 0.0
 	game.ultimates_used += 1
+	game.play_sfx("ultimate", global_position)
 	return true
+
+
+## Where area ultimates land: the world point under the crosshair, at most 60 m away.
+func ult_aim_point() -> Vector3:
+	var origin := aim_origin()
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + aim_direction() * 60.0, WORLD_MASK)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var p: Vector3 = hit.position if not hit.is_empty() else origin + aim_direction() * 25.0
+	p.y = 0.0
+	return p
 
 
 func _dash_contacts() -> void:
@@ -371,8 +435,13 @@ func _dash_contacts() -> void:
 func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 	if not alive or spawn_guard_t > 0.0:
 		return
-	var dealt := minf(amount, hp)
-	hp -= amount
+	if attacker:
+		last_attacker_pos = attacker.global_position
+	var absorbed := minf(shield, amount)
+	shield -= absorbed
+	var to_hp := amount - absorbed
+	var dealt := absorbed + minf(to_hp, hp)
+	hp -= to_hp
 	if attacker:
 		attacker.damage_dealt += dealt
 		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
@@ -402,6 +471,9 @@ func respawn(at: Vector3, facing: Vector3) -> void:
 	reload_t = 0.0
 	fire_cd = 0.0
 	buff_t = 0.0
+	shield = 0.0
+	slow_t = 0.0
+	aura_t = 0.0
 	velocity = Vector3.ZERO
 	alive = true
 	visible = true

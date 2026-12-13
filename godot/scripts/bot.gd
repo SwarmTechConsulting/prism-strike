@@ -1,7 +1,12 @@
 class_name Bot
 extends Combatant
-## Navmesh bot. Behaviour follows the web prototype's bots.js: range bands per class,
-## strafing, focus on the nearest visible enemy, abilities and ultimates on cue.
+## Navmesh bot with a small utility brain. Each think picks one state:
+##   retreat  low health: run to a health pack or behind cover
+##   cover    reloading or taking heavy fire: break line of sight, then re-peek
+##   flank    fighters swing wide to reach a target that is out of their range
+##   support  healers with no target stay close behind the most wounded ally
+##   fight    hold the class range band and strafe (from the web prototype's bots.js)
+##   push     no one in sight: move to the nearest enemy
 ## Difficulty changes reaction time and aim error only, never health or damage.
 
 const RANGE_BAND := {
@@ -14,11 +19,14 @@ const DIFFICULTY := {
 	"normal": {"reaction": 0.32, "aim_error": 0.05, "turn_rate": 7.0},
 	"hard": {"reaction": 0.18, "aim_error": 0.025, "turn_rate": 11.0},
 }
+const RETREAT_HP := 0.35
+const HEAVY_FIRE := 45.0  # damage taken in the last ~1.5 s that sends a bot to cover
 
 var difficulty := "normal"
 var agent: NavigationAgent3D
 var target: Combatant
-var _seen_t := 0.0  # how long the current target has been in view
+var brain := "push"
+var _seen_t := 0.0
 var _think_t := 0.0
 var _strafe_t := 0.0
 var _strafe_dir := 1.0
@@ -26,6 +34,10 @@ var _aim := Vector3.FORWARD
 var _aim_offset := Vector3.ZERO
 var _goal := Vector3.ZERO
 var _stuck_t := 0.0
+var _recent_damage := 0.0
+var _last_hp := 0.0
+var _cover_t := 0.0
+var _flank_side := 1.0
 
 
 func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> void:
@@ -36,10 +48,18 @@ func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> voi
 	agent.radius = 0.5
 	agent.height = 1.8
 	add_child(agent)
+	_flank_side = 1.0 if randf() > 0.5 else -1.0
+	_last_hp = hp
 
 
 func aim_direction() -> Vector3:
 	return _aim
+
+
+func ult_aim_point() -> Vector3:
+	if target:
+		return Vector3(target.global_position.x, 0.0, target.global_position.z)
+	return super.ult_aim_point()
 
 
 func _physics_process(delta: float) -> void:
@@ -47,7 +67,13 @@ func _physics_process(delta: float) -> void:
 		return
 	tick_timers(delta)
 	if not alive:
+		_last_hp = max_hp
 		return
+
+	_recent_damage = maxf(0.0, _recent_damage - delta * 30.0)
+	if hp < _last_hp:
+		_recent_damage += _last_hp - hp
+	_last_hp = hp
 
 	_think_t -= delta
 	if _think_t <= 0.0:
@@ -55,17 +81,16 @@ func _physics_process(delta: float) -> void:
 		_think()
 
 	var wish := _steer(delta)
-	move_with(wish, target == null, false, false, delta)
+	move_with(wish, brain in ["retreat", "flank", "push"], false, false, delta)
 	_aim_and_fire(delta)
 	_face(delta)
 
 
+# ------------------------------------------------------------------ brain
 func _think() -> void:
 	var best: Combatant = null
 	var best_d := INF
-	for e in game.combatants:
-		if not e.alive or e.team == team:
-			continue
+	for e in game.enemies_of(self):
 		var d := global_position.distance_to(e.global_position)
 		if d < best_d and d < 90.0 and game.has_line_of_sight(aim_origin(), e.global_position + Vector3(0, 1.2, 0)):
 			best = e
@@ -73,35 +98,107 @@ func _think() -> void:
 	if best != target:
 		_seen_t = 0.0
 	target = best
+	var cls: String = hero.get("className", "fighter")
+	var band: Dictionary = RANGE_BAND.get(cls, RANGE_BAND.fighter)
+	_cover_t = maxf(0.0, _cover_t - 0.3)
 
-	if target:
-		var band: Dictionary = RANGE_BAND.get(hero.get("className", "fighter"), RANGE_BAND.fighter)
-		if best_d > band.far:
-			_goal = target.global_position
-		elif best_d < band.near and band.kite > 0.0:
-			_goal = global_position + (global_position - target.global_position).normalized() * band.kite
+	if hp < max_hp * RETREAT_HP and buff_t <= 0.0 and aura_t <= 0.0:
+		brain = "retreat"
+		var pack: Vector3 = game.nearest_health_pack(global_position)
+		_goal = pack if pack != Vector3.INF else _find_cover(target)
+	elif target and (reload_t > 0.0 or _recent_damage > HEAVY_FIRE) and _cover_t <= 0.0:
+		brain = "cover"
+		_goal = _find_cover(target)
+		_cover_t = 1.8
+	elif brain == "cover" and _cover_t > 0.0:
+		pass  # keep heading for the cover picked above until the timer runs out
+	elif target:
+		if cls == "fighter" and best_d > band.far + 6.0:
+			brain = "flank"
+			var to_me := global_position - target.global_position
+			to_me.y = 0
+			var side := to_me.normalized().cross(Vector3.UP) * _flank_side
+			_goal = target.global_position + side * minf(10.0, best_d * 0.5)
 		else:
-			_goal = global_position
-		_try_ability(best_d)
-		_try_ultimate(best_d)
+			brain = "fight"
+			if best_d > band.far:
+				_goal = target.global_position
+			elif best_d < band.near and band.kite > 0.0:
+				_goal = global_position + (global_position - target.global_position).normalized() * band.kite
+			else:
+				_goal = global_position
+	elif cls == "healer" and _support_goal() != Vector3.INF:
+		brain = "support"
+		_goal = _support_goal()
 	else:
-		_goal = _patrol_goal()
+		brain = "push"
+		_goal = _push_goal()
+
+	_try_ability(best_d)
+	_try_ultimate(best_d)
 	agent.target_position = _goal
 
 
-func _patrol_goal() -> Vector3:
-	# No one in sight: push to the nearest enemy, or hold the centre if none are alive.
+func _push_goal() -> Vector3:
 	var best_d := INF
 	var goal := Vector3.ZERO
-	for e in game.combatants:
-		if e.alive and e.team != team:
-			var d := global_position.distance_to(e.global_position)
-			if d < best_d:
-				best_d = d
-				goal = e.global_position
+	for e in game.enemies_of(self):
+		var d := global_position.distance_to(e.global_position)
+		if d < best_d:
+			best_d = d
+			goal = e.global_position
 	return goal
 
 
+## Healers trail the most wounded ally, or the nearest ally if no one is hurt.
+func _support_goal() -> Vector3:
+	var pick: Combatant = null
+	var worst := 1.01
+	var nearest := INF
+	for a in game.allies_of(self):
+		if a == self:
+			continue
+		var frac: float = a.hp / a.max_hp
+		var d := global_position.distance_to(a.global_position)
+		if frac < worst - 0.05 or (absf(frac - worst) <= 0.05 and d < nearest):
+			pick = a
+			worst = frac
+			nearest = d
+	if pick == null:
+		return Vector3.INF
+	var back := (global_position - pick.global_position)
+	back.y = 0
+	return pick.global_position + back.normalized() * 4.0 if back.length() > 0.1 else pick.global_position
+
+
+## Nearest navmesh point, within 8 m, that the threat cannot see.
+func _find_cover(threat: Combatant) -> Vector3:
+	if threat == null:
+		return global_position
+	var map := get_world_3d().navigation_map
+	var eye := threat.global_position + Vector3(0, 1.6, 0)
+	var best := global_position
+	var best_score := INF
+	for r: float in [3.0, 5.5, 8.0]:
+		for i in 12:
+			var a := TAU * i / 12.0
+			var cand := global_position + Vector3(cos(a), 0, sin(a)) * r
+			var snap_pt := NavigationServer3D.map_get_closest_point(map, cand)
+			if snap_pt.distance_to(cand) > 0.8:
+				continue
+			if game.has_line_of_sight(eye, snap_pt + Vector3(0, 1.2, 0)):
+				continue
+			# prefer close cover that doesn't run towards the threat
+			var score: float = r + maxf(0.0, 12.0 - snap_pt.distance_to(threat.global_position))
+			if score < best_score:
+				best_score = score
+				best = snap_pt
+		if best_score < INF:
+			break
+	return best
+
+
+# ------------------------------------------------------------------ movement and aim
 func _steer(delta: float) -> Vector3:
 	var wish := Vector3.ZERO
 	if not agent.is_navigation_finished():
@@ -109,7 +206,7 @@ func _steer(delta: float) -> Vector3:
 		wish = next - global_position
 		wish.y = 0
 		wish = wish.normalized() if wish.length() > 0.05 else Vector3.ZERO
-	if target:
+	if target and brain == "fight":
 		_strafe_t -= delta
 		if _strafe_t <= 0.0:
 			_strafe_t = randf_range(0.9, 2.2)
@@ -120,7 +217,7 @@ func _steer(delta: float) -> Vector3:
 		var side := to_t.normalized().cross(Vector3.UP) * _strafe_dir
 		wish = (wish + side * 0.8).normalized()
 
-	# unstick: if we want to move but are not moving, hop
+	# unstick: if we want to move but are not moving, hop and change strafe side
 	if wish != Vector3.ZERO and Vector3(velocity.x, 0, velocity.z).length() < 0.5 and is_on_floor():
 		_stuck_t += delta
 		if _stuck_t > 0.6:
@@ -138,6 +235,8 @@ func _aim_and_fire(delta: float) -> void:
 		var fwd := Vector3(velocity.x, 0, velocity.z)
 		if fwd.length() > 0.5:
 			_aim = _aim.slerp(fwd.normalized(), clampf(cfg.turn_rate * delta, 0.0, 1.0)).normalized()
+		if ammo < int(weapon.get("ammo", 6)):
+			start_reload()  # reload while nobody is in sight
 		return
 	_seen_t += delta
 	var aim_point := target.global_position + Vector3(0, 1.1, 0) + _aim_offset
@@ -148,7 +247,6 @@ func _aim_and_fire(delta: float) -> void:
 	var on_target := _aim.angle_to(desired) < 0.08
 	if _seen_t >= cfg.reaction and on_target and dist < float(weapon.get("range", 60)) * 0.85 and can_fire():
 		fire()
-		# re-roll the aim error after each shot, scaled by distance
 		var err: float = cfg.aim_error * clampf(dist, 4.0, 60.0)
 		_aim_offset = Vector3(randf_range(-err, err), randf_range(-err, err) * 0.6, randf_range(-err, err))
 	if ammo <= 0:
@@ -162,15 +260,30 @@ func _face(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, target_yaw, clampf(10.0 * delta, 0.0, 1.0))
 
 
+# ------------------------------------------------------------------ abilities
 func _try_ability(dist: float) -> void:
 	if ability_cd > 0.0:
 		return
 	match hero.get("ability", {}).get("kind", ""):
 		"dash":
-			if dist > 4.0 and dist < 10.0 and _aim.angle_to(target.global_position - global_position) < 0.4:
+			if target and dist > 4.0 and dist < 10.0 and _aim.angle_to(target.global_position - global_position) < 0.4:
 				use_ability()
 		"drone":
-			if dist < 34.0:
+			if target and dist < 34.0:
+				use_ability()
+		"slam":
+			if target and dist < 6.0:
+				use_ability()
+		"orb":
+			if target and dist < 30.0 and _seen_t > 0.3:
+				use_ability()
+		"healField":
+			for a in game.allies_of(self):
+				if a.global_position.distance_to(global_position) < 8.0 and a.hp < a.max_hp * 0.7:
+					use_ability()
+					return
+		"mine":
+			if (target and dist < 14.0) or brain == "retreat":
 				use_ability()
 
 
@@ -179,12 +292,21 @@ func _try_ultimate(dist: float) -> void:
 		return
 	match hero.get("ultimate", {}).get("kind", ""):
 		"overdrive":
-			var near := 0
-			for e in game.combatants:
-				if e.alive and e.team != team and e.global_position.distance_to(global_position) < 9.0:
-					near += 1
-			if near >= 1:
+			if target and dist < 9.0:
 				use_ultimate()
-		"beam":
-			if _seen_t > 0.6 and dist < 100.0:
+		"aura":
+			if target and dist < 6.0:
+				use_ultimate()
+		"beam", "barrage":
+			if target and _seen_t > 0.6 and dist < 60.0:
+				use_ultimate()
+		"turret":
+			if target and dist < 25.0:
+				use_ultimate()
+		"teamHeal":
+			var hurt := 0
+			for a in game.allies_of(self):
+				if a.hp < a.max_hp * 0.5:
+					hurt += 1
+			if hurt >= 2 or (hp < max_hp * 0.35 and target):
 				use_ultimate()

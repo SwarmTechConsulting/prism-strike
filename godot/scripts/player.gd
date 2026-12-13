@@ -12,6 +12,16 @@ var aiming := false
 var _eye_height := EYE_HEIGHT
 var _bob := 0.0
 var _kick := 0.0
+var _recoil := 0.0  # vertical climb that recovers while not firing
+var _yaw_kick := 0.0
+
+## Recoil per weapon type: [vertical climb per shot, camera kick, sideways wobble]
+const RECOIL := {
+	"shotgun": [0.045, 0.06, 0.01],
+	"sniper": [0.03, 0.05, 0.0],
+	"auto": [0.008, 0.012, 0.006],
+	"burst": [0.012, 0.015, 0.004],
+}
 
 
 func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> void:
@@ -64,7 +74,6 @@ func _physics_process(delta: float) -> void:
 	if captured:
 		if Input.is_action_pressed("fire") and can_fire():
 			fire()
-			_kick = 0.03 if weapon.get("type", "") == "sniper" else 0.05
 		if Input.is_action_just_pressed("reload"):
 			start_reload()
 		if Input.is_action_just_pressed("ability"):
@@ -75,14 +84,27 @@ func _physics_process(delta: float) -> void:
 	_update_camera(delta, wish)
 
 
+func on_fired() -> void:
+	var r: Array = RECOIL.get(weapon.get("type", "auto"), RECOIL.auto)
+	var amt := 0.6 if aiming else 1.0
+	_recoil += r[0] * amt
+	_kick = r[1] * amt
+	_yaw_kick = randf_range(-r[2], r[2]) * amt
+
+
 func _update_camera(delta: float, wish: Vector3) -> void:
+	if not Input.is_action_pressed("fire"):
+		_recoil = move_toward(_recoil, 0.0, delta * 0.35)
+	_recoil = minf(_recoil, 0.25)
+	rotate_y(_yaw_kick)
+	_yaw_kick = 0.0
 	var target_eye := EYE_HEIGHT * (0.62 if crouching else 1.0)
 	_eye_height = lerpf(_eye_height, target_eye, 1.0 - exp(-14.0 * delta))
 	if is_on_floor() and wish != Vector3.ZERO and slide_t <= 0.0:
 		_bob += delta * 9.0
 	camera.position.y = _eye_height + sin(_bob) * 0.04
-	_kick = move_toward(_kick, 0.0, delta * 0.4)
-	camera.rotation.x = pitch + _kick
+	_kick = move_toward(_kick, 0.0, delta * 0.5)
+	camera.rotation.x = clampf(pitch + _recoil + _kick, -1.5, 1.5)
 	var zoom: bool = aiming and weapon.get("zoom", false)
 	var target_fov := ZOOM_FOV if zoom else (BASE_FOV + (6.0 if slide_t > 0.0 or dash_t > 0.0 else 0.0))
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-16.0 * delta))

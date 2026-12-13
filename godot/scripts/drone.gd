@@ -1,26 +1,45 @@
 class_name WispDrone
 extends Node3D
-## Prism's Wisp Drone: hovers where it was deployed and fires at the nearest
-## visible enemy for twelve seconds (numbers from the web prototype).
+## Prism's Wisp Drone and Gearwork's Cogstorm Turret: hover (or sit) where deployed
+## and fire at the nearest visible enemy for twelve seconds (numbers from the web prototype).
 
-const LIFE := 12.0
 const RANGE := 34.0
-const CADENCE := 0.62
-const DAMAGE := 12.0
+
+var cadence := 0.62
+var damage := 12.0
+var fixed := false
 
 var owner_c: Combatant
 var game: Node
-var life := LIFE
+var life := 12.0
 var fire_cd := 0.8
 var _home := Vector3.ZERO
 var _t := 0.0
 
 
-func setup(p_game: Node, p_owner: Combatant, at: Vector3) -> void:
+func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> void:
 	game = p_game
 	owner_c = p_owner
 	_home = at
 	position = at
+	if turret:
+		fixed = true
+		cadence = 0.4
+		damage = 11.0
+		fire_cd = 0.5
+		var base := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.34
+		cyl.bottom_radius = 0.52
+		cyl.height = 0.9
+		base.mesh = cyl
+		base.position.y = -0.75
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = Color("f4f1ff")
+		bm.metallic = 0.55
+		bm.roughness = 0.28
+		base.material_override = bm
+		add_child(base)
 	var core := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = 0.28
@@ -52,8 +71,9 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	life -= delta
 	fire_cd -= delta
-	rotation.y += delta * 2.0
-	position.y = _home.y + sin(_t * 3.0) * 0.18
+	rotation.y += delta * (0.8 if fixed else 2.0)
+	if not fixed:
+		position.y = _home.y + sin(_t * 3.0) * 0.18
 	if life <= 0.0:
 		queue_free()
 		return
@@ -69,7 +89,8 @@ func _physics_process(delta: float) -> void:
 			best = e
 			best_d = d
 	if best:
-		fire_cd = CADENCE
+		fire_cd = cadence
 		var aim := best.global_position + Vector3(0, 1.1, 0)
 		game.spawn_tracer(global_position, aim, Color(owner_c.hero.get("glow", "#ffffff")))
-		best.take_damage(DAMAGE, owner_c, false)
+		game.play_sfx("drone", global_position)
+		best.take_damage(damage, owner_c, false)
