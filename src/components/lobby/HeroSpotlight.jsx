@@ -21,9 +21,9 @@ export default function HeroSpotlight({ hero, mode, onDeploy }) {
       <span className={`${CAP} text-[#6D4BFF]`}>Season one · Sunshine protocol</span>
 
       <h1 className="mx-auto mt-[26px] max-w-[1000px] font-display text-[42px] leading-[1.02] tracking-[-0.025em] sm:text-[64px] lg:text-[96px]">
-        Sunshine, rainbows,
+        Six heroes, three classes,
         <br />
-        and <em className="text-[#6D4BFF]">very loud</em> teamwork.
+        one <em className="text-[#6D4BFF]">very loud</em> arena.
       </h1>
 
       <p className="mx-auto mt-[26px] max-w-[620px] text-[15px] leading-[1.7] text-[#4a4268]">
