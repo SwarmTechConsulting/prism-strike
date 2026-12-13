@@ -1,0 +1,413 @@
+class_name Combatant
+extends CharacterBody3D
+## Shared body, movement, weapon, ability and ultimate logic for players and bots.
+## Numbers come from the hero data (data/heroes.json), so tuning stays in one place.
+
+signal died(victim: Combatant, killer: Combatant)
+
+const GRAVITY := 22.0
+const JUMP_SPEED := 8.4
+const GROUND_ACCEL := 60.0
+const AIR_ACCEL := 12.0
+const FRICTION := 10.0
+const SLIDE_FRICTION := 1.6
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER := 0.12
+const SPRINT_MULT := 1.3
+const CROUCH_MULT := 0.55
+const SLIDE_BOOST := 1.25
+const SLIDE_TIME := 0.75
+const DASH_SPEED := 26.0
+const DASH_TIME := 0.22
+const ULT_PER_DAMAGE := 0.38
+const HEAD_HEIGHT := 1.45
+const HEADSHOT_MULT := 1.5
+const RESPAWN_TIME := 3.0
+const EYE_HEIGHT := 1.6
+const WORLD_MASK := 1
+const SHOT_MASK := 1 | 2
+
+var game: Node
+var hero: Dictionary
+var weapon: Dictionary
+var team := "blue"
+var display_name := ""
+var is_player := false
+
+var max_hp := 100.0
+var hp := 100.0
+var alive := true
+var respawn_t := 0.0
+var spawn_guard_t := 0.0
+
+var ammo := 0
+var reload_t := 0.0
+var fire_cd := 0.0
+var ability_cd := 0.0
+var ult_charge := 0.0
+var buff_t := 0.0  # Kinetic Overdrive: speed and damage buff
+
+var dash_t := 0.0
+var dash_dir := Vector3.ZERO
+var dash_hits: Array = []
+
+var slide_t := 0.0
+var coyote_t := 0.0
+var jump_buffer_t := 0.0
+var crouching := false
+
+var kills := 0
+var deaths := 0
+var damage_dealt := 0.0
+
+var visual: Node3D
+var _body_mesh: MeshInstance3D
+var _shape: CollisionShape3D
+
+
+func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> void:
+	game = p_game
+	hero = HeroDB.get_hero(hero_id)
+	weapon = hero.get("weapon", {})
+	team = p_team
+	display_name = p_name
+	max_hp = float(hero.get("hp", 150))
+	hp = max_hp
+	ammo = int(weapon.get("ammo", 6))
+	collision_layer = 2
+	collision_mask = WORLD_MASK
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(42)
+	_build_body()
+
+
+func _build_body() -> void:
+	_shape = CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45
+	cap.height = 1.8
+	_shape.shape = cap
+	_shape.position.y = 0.9
+	add_child(_shape)
+
+	# Placeholder hero model: suit capsule, pearl chest plate, lit visor, team ring.
+	visual = Node3D.new()
+	visual.name = "Visual"
+	add_child(visual)
+	var suit_color := Color(hero.get("color", "#ffffff"))
+	var glow := Color(hero.get("glow", "#ffffff"))
+	_body_mesh = MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.45
+	cm.height = 1.8
+	_body_mesh.mesh = cm
+	_body_mesh.position.y = 0.9
+	var suit := StandardMaterial3D.new()
+	suit.albedo_color = suit_color
+	suit.roughness = 0.42
+	suit.metallic = 0.15
+	_body_mesh.material_override = suit
+	visual.add_child(_body_mesh)
+
+	var plate := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.7, 0.55, 0.25)
+	plate.mesh = pm
+	plate.position = Vector3(0, 1.2, -0.3)
+	var pearl := StandardMaterial3D.new()
+	pearl.albedo_color = Color("fbf9ff")
+	pearl.roughness = 0.2
+	pearl.metallic = 0.4
+	plate.material_override = pearl
+	visual.add_child(plate)
+
+	var visor := MeshInstance3D.new()
+	var vm := BoxMesh.new()
+	vm.size = Vector3(0.5, 0.14, 0.12)
+	visor.mesh = vm
+	visor.position = Vector3(0, 1.58, -0.4)
+	var vmat := StandardMaterial3D.new()
+	vmat.albedo_color = glow
+	vmat.emission_enabled = true
+	vmat.emission = glow
+	vmat.emission_energy_multiplier = 4.0
+	visor.material_override = vmat
+	visual.add_child(visor)
+
+	# Team identity lives in a rim ring, so suit colours stay per hero.
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.55
+	tm.outer_radius = 0.68
+	ring.mesh = tm
+	ring.position.y = 0.05
+	var rmat := StandardMaterial3D.new()
+	var tc: Color = Arena.TEAM_GLOW[team]
+	rmat.albedo_color = tc
+	rmat.emission_enabled = true
+	rmat.emission = tc
+	rmat.emission_energy_multiplier = 3.0
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rmat
+	visual.add_child(ring)
+
+
+# ------------------------------------------------------------------ aim hooks
+func aim_origin() -> Vector3:
+	return global_position + Vector3(0, EYE_HEIGHT, 0)
+
+
+func aim_direction() -> Vector3:
+	return -global_transform.basis.z
+
+
+func spread_mult() -> float:
+	return 1.0
+
+
+func flat_forward() -> Vector3:
+	var d := aim_direction()
+	d.y = 0
+	return d.normalized() if d.length() > 0.01 else Vector3.FORWARD
+
+
+# ------------------------------------------------------------------ timers
+func tick_timers(delta: float) -> void:
+	fire_cd = maxf(0.0, fire_cd - delta)
+	ability_cd = maxf(0.0, ability_cd - delta)
+	buff_t = maxf(0.0, buff_t - delta)
+	spawn_guard_t = maxf(0.0, spawn_guard_t - delta)
+	if reload_t > 0.0:
+		reload_t -= delta
+		if reload_t <= 0.0:
+			reload_t = 0.0
+			ammo = int(weapon.get("ammo", 6))
+
+
+# ------------------------------------------------------------------ movement
+## Shared movement: sprint, crouch-slide, coyote time, jump buffer, air control, mantle.
+func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: bool, delta: float) -> void:
+	var on_floor := is_on_floor()
+	coyote_t = COYOTE_TIME if on_floor else maxf(0.0, coyote_t - delta)
+	jump_buffer_t = JUMP_BUFFER if want_jump else maxf(0.0, jump_buffer_t - delta)
+
+	var base_speed := float(hero.get("speed", 6.0))
+	var speed_mult := 1.35 if buff_t > 0.0 else 1.0
+	var horizontal := Vector3(velocity.x, 0, velocity.z)
+
+	if dash_t > 0.0:
+		dash_t -= delta
+		velocity.x = dash_dir.x * DASH_SPEED
+		velocity.z = dash_dir.z * DASH_SPEED
+		_dash_contacts()
+	else:
+		# start a slide when crouching out of a sprint
+		if want_crouch and not crouching and on_floor and horizontal.length() > base_speed * 1.05:
+			slide_t = SLIDE_TIME
+			velocity.x *= SLIDE_BOOST
+			velocity.z *= SLIDE_BOOST
+		crouching = want_crouch
+		if not want_crouch:
+			slide_t = 0.0
+
+		var target_speed := base_speed * speed_mult
+		if want_sprint and not crouching:
+			target_speed *= SPRINT_MULT
+		elif crouching:
+			target_speed *= CROUCH_MULT
+
+		if slide_t > 0.0 and on_floor:
+			slide_t -= delta
+			horizontal = horizontal.move_toward(Vector3.ZERO, SLIDE_FRICTION * delta * horizontal.length())
+		elif on_floor:
+			var target := wish * target_speed
+			if wish == Vector3.ZERO:
+				horizontal = horizontal.move_toward(Vector3.ZERO, FRICTION * delta * maxf(horizontal.length(), 4.0))
+			else:
+				horizontal = horizontal.move_toward(target, GROUND_ACCEL * delta)
+		else:
+			# air control: steer, but never accelerate past the current speed cap
+			var cap := maxf(horizontal.length(), target_speed)
+			horizontal += wish * AIR_ACCEL * delta
+			horizontal = horizontal.limit_length(cap)
+		velocity.x = horizontal.x
+		velocity.z = horizontal.z
+
+	if not on_floor:
+		velocity.y -= GRAVITY * delta
+		_try_mantle(wish)
+
+	if jump_buffer_t > 0.0 and coyote_t > 0.0:
+		velocity.y = JUMP_SPEED
+		jump_buffer_t = 0.0
+		coyote_t = 0.0
+		slide_t = 0.0
+
+	move_and_slide()
+
+
+func _try_mantle(wish: Vector3) -> void:
+	# Climb a ledge when airborne, pushing into a wall at chest height with space above it.
+	if wish == Vector3.ZERO or velocity.y > 2.0:
+		return
+	var space := get_world_3d().direct_space_state
+	var chest := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(chest, chest + wish * 0.8, WORLD_MASK)
+	if space.intersect_ray(q).is_empty():
+		return
+	var head := global_position + Vector3(0, 2.2, 0)
+	var q2 := PhysicsRayQueryParameters3D.create(head, head + wish * 0.8, WORLD_MASK)
+	if space.intersect_ray(q2).is_empty():
+		velocity.y = 6.5
+
+
+# ------------------------------------------------------------------ weapon
+func can_fire() -> bool:
+	return alive and fire_cd <= 0.0 and reload_t <= 0.0 and ammo > 0 and dash_t <= 0.0
+
+
+func start_reload() -> void:
+	if reload_t > 0.0 or ammo >= int(weapon.get("ammo", 6)):
+		return
+	reload_t = float(weapon.get("reload", 1.5))
+
+
+func fire() -> void:
+	if not can_fire():
+		return
+	var origin := aim_origin()
+	var dir := aim_direction()
+	var aim_basis := Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+	var spread := float(weapon.get("spread", 0.01)) * spread_mult()
+	var weapon_range := float(weapon.get("range", 60))
+	var pellets := int(weapon.get("pellets", 1))
+	var base_damage := float(weapon.get("damage", 10)) * (1.5 if buff_t > 0.0 else 1.0)
+	var space := get_world_3d().direct_space_state
+	var tracer_color := Color(hero.get("glow", "#ffffff"))
+
+	for i in pellets:
+		var jitter := aim_basis.x * randf_range(-spread, spread) + aim_basis.y * randf_range(-spread, spread)
+		var d := (dir + jitter).normalized()
+		var to := origin + d * weapon_range
+		var q := PhysicsRayQueryParameters3D.create(origin, to, SHOT_MASK, [get_rid()])
+		var hit := space.intersect_ray(q)
+		var end := to
+		if not hit.is_empty():
+			end = hit.position
+			var c = hit.collider
+			if c is Combatant and c.alive and c.team != team:
+				var dist := origin.distance_to(end)
+				var dmg := base_damage * _falloff(dist, weapon_range)
+				var head: bool = hit.position.y - c.global_position.y > HEAD_HEIGHT
+				if head:
+					dmg *= HEADSHOT_MULT
+				c.take_damage(dmg, self, head)
+		if i == 0 or pellets <= 3:
+			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color)
+
+	ammo -= 1
+	fire_cd = float(weapon.get("cooldown", 0.5))
+	if ammo <= 0:
+		start_reload()
+
+
+func _falloff(dist: float, weapon_range: float) -> float:
+	# Snipers keep full damage. Other weapons fall to 50% between 35% and 100% of range.
+	if weapon.get("type", "") == "sniper":
+		return 1.0
+	var start := weapon_range * 0.35
+	if dist <= start:
+		return 1.0
+	return lerpf(1.0, 0.5, clampf((dist - start) / (weapon_range - start), 0.0, 1.0))
+
+
+# ------------------------------------------------------------------ abilities
+func use_ability() -> bool:
+	if not alive or ability_cd > 0.0:
+		return false
+	var kind: String = hero.get("ability", {}).get("kind", "")
+	match kind:
+		"dash":
+			dash_t = DASH_TIME
+			dash_dir = flat_forward()
+			dash_hits.clear()
+		"drone":
+			game.spawn_drone(self, flat_forward())
+		_:
+			return false  # other heroes' abilities arrive in Phase 1
+	ability_cd = float(hero.get("ability", {}).get("cooldown", 10))
+	game.spawn_ring(global_position, Color(hero.get("color", "#ffffff")), 4.0)
+	return true
+
+
+func use_ultimate() -> bool:
+	if not alive or ult_charge < 100.0:
+		return false
+	var kind: String = hero.get("ultimate", {}).get("kind", "")
+	match kind:
+		"overdrive":
+			game.area_damage(global_position, 9.0, 60.0, self)
+			buff_t = 8.0
+			game.spawn_ring(global_position, Color(hero.get("color", "#ffffff")), 15.0)
+		"beam":
+			game.cast_beam(self, aim_origin(), aim_direction(), 220.0)
+		_:
+			return false
+	ult_charge = 0.0
+	game.ultimates_used += 1
+	return true
+
+
+func _dash_contacts() -> void:
+	for e in game.combatants:
+		if e == self or not e.alive or e.team == team or dash_hits.has(e):
+			continue
+		if e.global_position.distance_to(global_position) < 2.3:
+			dash_hits.append(e)
+			e.take_damage(45.0, self, false)
+
+
+# ------------------------------------------------------------------ health
+func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
+	if not alive or spawn_guard_t > 0.0:
+		return
+	var dealt := minf(amount, hp)
+	hp -= amount
+	if attacker:
+		attacker.damage_dealt += dealt
+		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
+	var lethal := hp <= 0.0
+	game.on_hit(attacker, self, dealt, head, lethal)
+	if lethal:
+		die(attacker)
+
+
+func die(killer: Combatant) -> void:
+	alive = false
+	hp = 0.0
+	deaths += 1
+	respawn_t = RESPAWN_TIME
+	dash_t = 0.0
+	velocity = Vector3.ZERO
+	visible = false
+	_shape.set_deferred("disabled", true)
+	died.emit(self, killer)
+
+
+func respawn(at: Vector3, facing: Vector3) -> void:
+	global_position = at
+	look_at(at + facing, Vector3.UP)
+	hp = max_hp
+	ammo = int(weapon.get("ammo", 6))
+	reload_t = 0.0
+	fire_cd = 0.0
+	buff_t = 0.0
+	velocity = Vector3.ZERO
+	alive = true
+	visible = true
+	spawn_guard_t = 1.5
+	_shape.set_deferred("disabled", false)
+
+
+func heal(amount: float) -> void:
+	hp = minf(max_hp, hp + amount)
