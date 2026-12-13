@@ -13,12 +13,13 @@ import {
 import { updateBot } from "./bots";
 import { installControls, readControls } from "./controls";
 import { buildHeroMesh } from "./heroMesh";
+import { buildViewModel } from "./viewModel";
 import { buildSkyAndLights } from "./lighting";
-import { PALETTE } from "./visuals";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const RADIUS = 0.45;
+const JUMP_SPEED = 8.4;
 const tmpColor = new THREE.Color();
 const BOT_NAMES = ["Vex", "Juno", "Halo", "Rook", "Pixel", "Tamsin", "Orbit", "Cobalt"];
 const TEAM_COLORS = { blue: 0x3b82f6, red: 0xff5c8a };
@@ -189,34 +190,7 @@ export class GameEngine {
 
   initViewModel() {
     const hero = this.player.hero;
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.13, 0.15, 0.55),
-      new THREE.MeshStandardMaterial({
-        color: PALETTE.shell,
-        roughness: 0.22,
-        metalness: 0.55,
-        emissive: PALETTE.lilac,
-        emissiveIntensity: 0.18,
-      }),
-    );
-    const accent = new THREE.Mesh(
-      new THREE.BoxGeometry(0.1, 0.05, 0.24),
-      new THREE.MeshBasicMaterial({ color: hero.glow }),
-    );
-    accent.position.set(0, 0.07, -0.06);
-    const grip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.18, 0.11),
-      new THREE.MeshStandardMaterial({
-        color: hero.color,
-        roughness: 0.3,
-        metalness: 0.4,
-        emissive: hero.color,
-        emissiveIntensity: 0.3,
-      }),
-    );
-    grip.position.set(0, -0.13, 0.11);
-    group.add(body, accent, grip);
+    const group = buildViewModel(hero);
     group.position.set(0.3, -0.27, -0.62);
     group.rotation.set(0.02, -0.07, 0.04);
     this.camera.add(group);
@@ -269,6 +243,7 @@ export class GameEngine {
       strafeT: 0,
       jumpCd: 0,
       coverPos: null,
+      coyoteT: 0,
       pref: hero.className === "fighter" ? 7 : hero.className === "mage" ? 22 : 14,
       mesh: null,
     };
@@ -438,9 +413,11 @@ export class GameEngine {
       p.vel.z += (dir.z * speed - p.vel.z) * Math.min(1, dt * 12);
     }
 
-    if (this.keys.has("Space") && p.grounded) {
-      p.vel.y = 7.4;
+    p.coyoteT = p.grounded ? 0.1 : Math.max(0, p.coyoteT - dt);
+    if (this.keys.has("Space") && (p.grounded || p.coyoteT > 0)) {
+      p.vel.y = JUMP_SPEED;
       p.grounded = false;
+      p.coyoteT = 0;
     }
 
     this.moveEntity(p, dt);
@@ -768,6 +745,7 @@ export class GameEngine {
   // ---------------------------------------------------------------- physics
   moveEntity(e, dt) {
     e.vel.y -= 22 * dt;
+    e.pos.y += e.vel.y * dt;
     e.pos.x += e.vel.x * dt;
     e.pos.z += e.vel.z * dt;
     this.resolveHorizontal(e.pos);
