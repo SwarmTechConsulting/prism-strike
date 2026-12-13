@@ -11,10 +11,13 @@ import {
   updateProjectiles,
 } from "./systems";
 import { updateBot } from "./bots";
+import { glowTexture, surface } from "./textures";
+import { installControls, readControls } from "./controls";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 const RADIUS = 0.45;
+const tmpColor = new THREE.Color();
 const BOT_NAMES = ["Vex", "Juno", "Halo", "Rook", "Pixel", "Tamsin", "Orbit", "Cobalt"];
 const TEAM_COLORS = { blue: 0x3b82f6, red: 0xff5c8a };
 
@@ -35,6 +38,13 @@ export class GameEngine {
     this.healthPacks = [];
     this.killFeed = [];
     this.keys = new Set();
+    this.settings = readControls();
+    this.aiming = false;
+    this.sprinting = false;
+    this.scoreboard = false;
+    this.meleeCd = 0;
+    this.meleeT = 0;
+    this.aimBlend = 0;
 
     this.yaw = 0;
     this.pitch = 0;
@@ -115,25 +125,59 @@ export class GameEngine {
     );
     this.scene.add(sky);
 
-    const hemi = new THREE.HemisphereLight(0xd6ecff, 0xffe9bf, 1.05);
+    const hemi = new THREE.HemisphereLight(0xd6ecff, 0xffe9bf, 0.95);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff2cf, 2.1);
+    const sun = new THREE.DirectionalLight(0xfff2cf, 2.3);
     sun.position.set(70, 95, 45);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -80;
-    sun.shadow.camera.right = 80;
-    sun.shadow.camera.top = 80;
-    sun.shadow.camera.bottom = -80;
+    sun.shadow.mapSize.set(1536, 1536);
+    sun.shadow.camera.left = -62;
+    sun.shadow.camera.right = 62;
+    sun.shadow.camera.top = 62;
+    sun.shadow.camera.bottom = -62;
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 260;
     sun.shadow.bias = -0.0012;
+    sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+    this.sun = sun;
 
-    const fill = new THREE.DirectionalLight(0xcfe6ff, 0.55);
+    const fill = new THREE.DirectionalLight(0xcfe6ff, 0.5);
     fill.position.set(-60, 45, -70);
     this.scene.add(fill);
+
+    // sun bloom in the sky
+    const sunGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTexture(),
+        color: 0xfff4d0,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    sunGlow.position.copy(sun.position).multiplyScalar(2.8);
+    sunGlow.scale.setScalar(210);
+    this.scene.add(sunGlow);
+
+    // prism corner lights: coloured bounce around the arena
+    [
+      [-34, 9, -34, 0xff5c8a],
+      [34, 9, -34, 0x22d3ee],
+      [-34, 9, 34, 0xa3e635],
+      [34, 9, 34, 0xa855f7],
+    ].forEach(([x, y, z, color]) => {
+      const light = new THREE.PointLight(color, 240, 74, 2);
+      light.position.set(x, y, z);
+      this.scene.add(light);
+    });
+
+    // beacon over the control point, tinted by whoever holds it
+    this.zoneLight = new THREE.PointLight(0xffffff, 300, 52, 2);
+    this.zoneLight.position.set(ARENA.zone.x, 7, ARENA.zone.z);
+    this.scene.add(this.zoneLight);
 
     const arenaData = buildArena(this.scene);
     this.colliders = arenaData.colliders;
@@ -234,6 +278,10 @@ export class GameEngine {
     this.camera.add(group);
     this.scene.add(this.camera);
     this.viewModel = group;
+
+    this.muzzleLight = new THREE.PointLight(hero.glow, 0, 18, 2);
+    this.muzzleLight.position.set(0.22, -0.14, -0.5);
+    this.camera.add(this.muzzleLight);
   }
 
   makeCombatant({ name, team, hero, isPlayer = false, spawn }) {
@@ -289,7 +337,14 @@ export class GameEngine {
     const group = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.38, 0.8, 4, 10),
-      new THREE.MeshLambertMaterial({ color: hero.color }),
+      new THREE.MeshStandardMaterial({
+        color: hero.color,
+        map: surface("suit"),
+        roughness: 0.55,
+        metalness: 0.14,
+        emissive: new THREE.Color(hero.color),
+        emissiveIntensity: 0.14,
+      }),
     );
     body.position.y = 1.02;
     body.castShadow = true;
@@ -330,64 +385,59 @@ export class GameEngine {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.03;
     group.add(ring);
+
+    // class silhouette details
+    if (hero.className === "fighter") {
+      [-0.46, 0.46].forEach((x) => {
+        const pad = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26, 0.16, 0.36),
+          new THREE.MeshStandardMaterial({
+            color: hero.glow,
+            roughness: 0.35,
+            metalness: 0.4,
+          }),
+        );
+        pad.position.set(x, 1.44, 0);
+        pad.castShadow = true;
+        group.add(pad);
+      });
+    } else if (hero.className === "mage") {
+      const cape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.64, 1.05, 0.08),
+        new THREE.MeshStandardMaterial({ color: hero.glow, roughness: 0.75 }),
+      );
+      cape.position.set(0, 1.0, -0.34);
+      cape.rotation.x = 0.1;
+      cape.castShadow = true;
+      group.add(cape);
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 10, 8),
+        new THREE.MeshBasicMaterial({ color: hero.glow }),
+      );
+      orb.position.set(0.52, 1.6, 0.12);
+      group.add(orb);
+    } else {
+      const pack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, 0.52, 0.24),
+        new THREE.MeshStandardMaterial({ color: hero.glow, roughness: 0.5, metalness: 0.2 }),
+      );
+      pack.position.set(0, 1.18, -0.36);
+      pack.castShadow = true;
+      const cross = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.32, 0.06),
+        new THREE.MeshBasicMaterial({ color: 0xff4d6d }),
+      );
+      cross.position.set(0, 1.2, -0.5);
+      const crossB = cross.clone();
+      crossB.rotation.z = Math.PI / 2;
+      group.add(pack, cross, crossB);
+    }
+
     return group;
   }
 
   // ---------------------------------------------------------------- events
-  bindEvents() {
-    this.onKeyDown = (e) => {
-      if (!this.locked) return;
-      this.keys.add(e.code);
-      if (e.code === "Space" || e.code === "Tab") e.preventDefault();
-      if (e.code === "KeyQ") this.useUltimate();
-      if (e.code === "KeyE") this.useAbility();
-      if (e.code === "KeyR") this.startReload(this.player);
-    };
-    this.onKeyUp = (e) => this.keys.delete(e.code);
-    this.onMouseDown = (e) => {
-      if (!this.locked) return;
-      if (e.button === 0) this.firing = true;
-      if (e.button === 2) this.useAbility();
-    };
-    this.onMouseUp = (e) => {
-      if (e.button === 0) this.firing = false;
-    };
-    this.onMouseMove = (e) => {
-      if (!this.locked) return;
-      this.yaw -= e.movementX * 0.0022;
-      this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.4, 1.4);
-    };
-    this.onLockChange = () => {
-      this.locked = document.pointerLockElement === this.canvas;
-      this.paused = !this.locked && !this.ended;
-      if (!this.locked) {
-        this.firing = false;
-        this.keys.clear();
-      }
-      this.pushHud();
-    };
-    this.onContext = (e) => e.preventDefault();
-    this.onResize = () => this.resize();
-
-    window.addEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("mousedown", this.onMouseDown);
-    window.addEventListener("mouseup", this.onMouseUp);
-    document.addEventListener("mousemove", this.onMouseMove);
-    document.addEventListener("pointerlockchange", this.onLockChange);
-    this.canvas.addEventListener("contextmenu", this.onContext);
-    window.addEventListener("resize", this.onResize);
-    if (typeof ResizeObserver !== "undefined") {
-      this.ro = new ResizeObserver(() => this.resize());
-      this.ro.observe(this.canvas.parentElement || this.canvas);
-    }
-  }
-
-  requestLock() {
-    if (!this.canvas?.requestPointerLock) return;
-    const request = this.canvas.requestPointerLock();
-    if (request && typeof request.catch === "function") request.catch(() => {});
-  }
+  // Input binding, pointer lock and control settings live in ./controls
 
   resize() {
     if (!this.renderer) return;
@@ -429,6 +479,14 @@ export class GameEngine {
     this.updateEffects(dt);
     this.updateRules(dt);
 
+    if (this.zoneLight) {
+      const blue = this.zoneCounts.blue;
+      const red = this.zoneCounts.red;
+      tmpColor.set(blue > red ? 0x3b82f6 : red > blue ? 0xff5c8a : 0xffffff);
+      this.zoneLight.color.lerp(tmpColor, Math.min(1, dt * 4));
+      this.zoneLight.intensity = 300 + Math.sin(this.elapsed * 3) * 70;
+    }
+
     this.hudAcc += dt;
     if (this.hudAcc > 0.08) {
       this.hudAcc = 0;
@@ -446,9 +504,28 @@ export class GameEngine {
     this.camera.position.set(p.pos.x, p.pos.y + eye + bob, p.pos.z);
     this.recoil = Math.max(0, this.recoil - dt * 0.55);
     this.camera.rotation.set(clamp(this.pitch, -1.45, 1.45) + this.recoil, this.yaw, 0, "YXZ");
+
+    if (this.muzzleLight) {
+      this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - dt * 400);
+    }
+
+    // aim down sights narrows the view, sprinting widens it
+    this.aimBlend += ((this.aiming ? 1 : 0) - this.aimBlend) * Math.min(1, dt * 12);
+    const zoom = this.aiming ? (p.hero.className === "mage" ? 0.6 : 0.8) : 1;
+    const fovTarget = 76 * zoom * (this.sprinting ? 1.07 : 1);
+    if (Math.abs(this.camera.fov - fovTarget) > 0.04) {
+      this.camera.fov += (fovTarget - this.camera.fov) * Math.min(1, dt * 9);
+      this.camera.updateProjectionMatrix();
+    }
+
     if (this.viewModel) {
-      this.viewModel.position.y = -0.27 + bob * 0.8;
-      this.viewModel.position.z = -0.62 + this.recoil * 1.6;
+      const swing = this.meleeT > 0 ? Math.sin((1 - this.meleeT / 0.28) * Math.PI) : 0;
+      this.viewModel.position.set(
+        0.3 - this.aimBlend * 0.14,
+        -0.27 + bob * 0.8 + this.aimBlend * 0.05,
+        -0.62 + this.recoil * 1.6 - this.aimBlend * 0.08,
+      );
+      this.viewModel.rotation.set(0.02 - swing * 0.9, -0.07 + swing * 0.55, 0.04 - swing * 0.6);
     }
   }
 
@@ -474,20 +551,25 @@ export class GameEngine {
     }
 
     const sprint = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
-    p.crouching = this.keys.has("ControlLeft") || this.keys.has("KeyC");
+    p.crouching =
+      this.keys.has("ControlLeft") || this.keys.has("ControlRight") || this.keys.has("KeyC");
+    this.sprinting = sprint && !p.crouching && !this.aiming;
+    this.meleeCd = Math.max(0, this.meleeCd - dt);
+    this.meleeT = Math.max(0, this.meleeT - dt);
 
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const dir = new THREE.Vector3();
-    if (this.keys.has("KeyW")) dir.add(forward);
-    if (this.keys.has("KeyS")) dir.sub(forward);
-    if (this.keys.has("KeyD")) dir.add(right);
-    if (this.keys.has("KeyA")) dir.sub(right);
+    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) dir.add(forward);
+    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) dir.sub(forward);
+    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) dir.add(right);
+    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) dir.sub(right);
     if (dir.lengthSq() > 0) dir.normalize();
 
     let speed = p.hero.speed;
-    if (sprint && !p.crouching) speed *= 1.22;
+    if (this.sprinting) speed *= 1.22;
     if (p.crouching) speed *= 0.55;
+    if (this.aiming) speed *= 0.74;
     if (p.buff.speedT > 0) speed *= 1.35;
 
     if (p.dashT > 0) {
@@ -543,9 +625,11 @@ export class GameEngine {
       .addScaledVector(right, 0.22)
       .add(new THREE.Vector3(0, -0.16, 0));
 
+    if (this.muzzleLight) this.muzzleLight.intensity = 90;
+
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i += 1) {
-      const dir = this.spreadDir(baseDir, w.spread);
+      const dir = this.spreadDir(baseDir, w.spread * (this.aiming ? 0.35 : 1));
       const hit = this.castRay(origin, dir, w.range, p.team, p.id);
       this.addTracer(muzzle, hit.point, p.hero.glow);
       if (hit.type === "entity") {
@@ -558,6 +642,31 @@ export class GameEngine {
 
     this.recoil = Math.min(0.075, this.recoil + (w.type === "sniper" ? 0.06 : 0.014));
     if (p.ammo <= 0) this.startReload(p);
+  }
+
+  melee() {
+    const p = this.player;
+    if (!p || !p.alive || this.meleeCd > 0 || this.paused || this.ended) return;
+    this.meleeCd = 0.75;
+    this.meleeT = 0.28;
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    const origin = this.camera.position.clone();
+    const damage = p.hero.className === "fighter" ? 46 : 28;
+
+    this.combatants.forEach((e) => {
+      if (!e.alive || e.team === p.team) return;
+      const chest = e.pos.clone().setY(e.pos.y + 1.1);
+      const to = chest.clone().sub(origin);
+      if (to.length() > 3.2) return;
+      if (to.normalize().dot(dir) < 0.45) return;
+      if (!this.hasLineOfSight(origin, chest)) return;
+      this.applyDamage(e, damage, p);
+      this.addFlash(chest, "#fff2b0", 0.7);
+    });
+
+    this.addRing(origin.clone().addScaledVector(dir, 1.5), p.hero.glow, 1.6, 0.22);
+    this.pushHud();
   }
 
   // ---------------------------------------------------------------- abilities
@@ -1232,6 +1341,22 @@ export class GameEngine {
       hurt: this.hurtTick,
       hurtAmount: this.hurtAmount,
       weapon: w.name,
+      aiming: this.aiming,
+      scoreboard: this.scoreboard,
+      meleeReady: this.meleeCd <= 0,
+      settings: { ...this.settings },
+      roster: this.combatants.map((c) => ({
+        id: c.id,
+        name: c.name,
+        team: c.team,
+        callsign: c.hero.callsign,
+        className: c.hero.className,
+        color: c.hero.color,
+        kills: c.kills,
+        deaths: c.deaths,
+        damage: Math.round(c.damage),
+        isPlayer: c.isPlayer,
+      })),
     });
   }
 
@@ -1258,3 +1383,5 @@ export class GameEngine {
     this.renderer?.dispose();
   }
 }
+
+installControls(GameEngine);

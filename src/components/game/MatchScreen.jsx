@@ -6,7 +6,10 @@ import { getMode } from "@/lib/game/modes";
 import { saveMatchResult } from "@/lib/game/saveMatch";
 import Hud from "./Hud";
 import MatchResults from "./MatchResults";
+import Scoreboard from "./Scoreboard";
 import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { MousePointer2, ArrowLeft, Zap } from "lucide-react";
 
 export default function MatchScreen({ modeId, heroId }) {
@@ -60,38 +63,86 @@ export default function MatchScreen({ modeId, heroId }) {
       <canvas key={runId} ref={canvasRef} className="block h-full w-full" />
 
       {hud && <Hud hud={hud} />}
+      {hud && hud.scoreboard && !results && <Scoreboard hud={hud} />}
 
       {!results && hud && hud.paused && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#0b0616]/70 px-4 backdrop-blur-md">
-          <div className="w-full max-w-lg rounded-[26px] border border-white/10 bg-card p-6 text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-              {mode.name} · {CLASS_INFO[hero.className].name}
-            </p>
-            <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight">
-              Deploying as {hero.callsign}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Click below to lock your mouse and enter the arena. Esc releases the mouse.
-            </p>
+        <div className="absolute inset-0 z-10 flex items-center justify-center overflow-y-auto bg-[#0b0616]/70 px-4 py-8 backdrop-blur-md">
+          <div className="my-auto w-full max-w-2xl rounded-[26px] border border-white/10 bg-card p-6">
+            <div className="text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
+                {mode.name} · {CLASS_INFO[hero.className].name}
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight">
+                Deploying as {hero.callsign}
+              </h1>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Click below to lock your mouse and enter the arena. Esc releases the mouse and
+                pauses.
+              </p>
+            </div>
 
-            <div className="mt-4 grid grid-cols-2 gap-2 text-left text-[11.5px] text-muted-foreground">
-              {[
-                ["WASD", "Move"],
-                ["Mouse", "Aim · click to fire"],
-                ["Space", "Jump"],
-                ["Shift / Ctrl", "Sprint / crouch"],
-                ["E or right click", hero.ability.name],
-                ["Q", `${hero.ultimate.name} (ult)`],
-                ["R", "Reload"],
-                ["Health packs", "Walk over to heal"],
-              ].map(([key, label]) => (
-                <div key={key} className="flex items-center gap-2 rounded-lg bg-secondary/60 px-2.5 py-1.5">
-                  <span className="rounded bg-foreground/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-background">
-                    {key}
-                  </span>
-                  <span className="truncate">{label}</span>
+            <div className="mt-5 grid gap-4 sm:grid-cols-[1.2fr_0.8fr]">
+              <div className="grid grid-cols-1 gap-1.5 text-left text-[11.5px] text-muted-foreground sm:grid-cols-2">
+                {[
+                  ["WASD / Arrows", "Move"],
+                  ["Mouse", "Aim"],
+                  ["Left click", "Fire"],
+                  ["Right click", "Aim down sights"],
+                  ["Space", "Jump"],
+                  ["Shift", "Sprint"],
+                  ["Ctrl / C", "Crouch"],
+                  ["R", "Reload"],
+                  ["E", hero.ability.name],
+                  ["Q", hero.ultimate.name],
+                  ["F / middle", "Melee"],
+                  ["Tab", "Scoreboard"],
+                ].map(([key, label]) => (
+                  <div
+                    key={key}
+                    className="flex items-center gap-2 rounded-lg bg-secondary/60 px-2.5 py-1.5"
+                  >
+                    <span className="shrink-0 rounded bg-foreground/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-background">
+                      {key}
+                    </span>
+                    <span className="truncate">{label}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-4 rounded-2xl bg-secondary/60 p-4">
+                <div>
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    <span>Mouse sensitivity</span>
+                    <span className="text-foreground/70">
+                      {(hud.settings?.sensitivity ?? 1).toFixed(2)}×
+                    </span>
+                  </div>
+                  <Slider
+                    className="mt-2"
+                    min={0.4}
+                    max={2.4}
+                    step={0.05}
+                    value={[hud.settings?.sensitivity ?? 1]}
+                    onValueChange={([value]) =>
+                      engineRef.current?.updateSettings({ sensitivity: value })
+                    }
+                  />
                 </div>
-              ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    Invert mouse Y
+                  </span>
+                  <Switch
+                    checked={Boolean(hud.settings?.invertY)}
+                    onCheckedChange={(checked) =>
+                      engineRef.current?.updateSettings({ invertY: checked })
+                    }
+                  />
+                </div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Health packs heal on pickup. Your ultimate charges as you deal damage.
+                </p>
+              </div>
             </div>
 
             <Button

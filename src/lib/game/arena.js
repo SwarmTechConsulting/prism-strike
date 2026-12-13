@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { surface } from "./textures";
 
 const CRATE_COLORS = [0xff8fb1, 0x8fd6ff, 0xffd166, 0xb9a2ff, 0x8ee6b6, 0xffb27a, 0x9be7ff, 0xffc2e0];
 
@@ -32,10 +33,16 @@ export function buildArena(scene) {
   const coverMeshes = [];
   const rand = seeded(20261213);
 
-  const addBox = ({ x, z, w, h, d, color, y = 0, collide = true, shadow = true }) => {
+  const addBox = ({ x, z, w, h, d, color, y = 0, collide = true, shadow = true, kind = "stone" }) => {
+    const repeat = Math.max(1, Math.min(4, Math.round(Math.max(w, d) / 3)));
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, d),
-      new THREE.MeshLambertMaterial({ color }),
+      new THREE.MeshStandardMaterial({
+        color,
+        map: surface(kind, repeat),
+        roughness: 0.88,
+        metalness: 0.04,
+      }),
     );
     mesh.position.set(x, y + h / 2, z);
     mesh.castShadow = shadow;
@@ -58,7 +65,7 @@ export function buildArena(scene) {
   // ---- ground + plaza ----
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(240, 240),
-    new THREE.MeshLambertMaterial({ color: 0xdff0c9 }),
+    new THREE.MeshStandardMaterial({ map: surface("grass", 52), roughness: 1, metalness: 0 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -66,7 +73,7 @@ export function buildArena(scene) {
 
   const plaza = new THREE.Mesh(
     new THREE.CircleGeometry(34, 48),
-    new THREE.MeshLambertMaterial({ color: 0xf8f1d9 }),
+    new THREE.MeshStandardMaterial({ map: surface("tiles", 9), roughness: 0.9, metalness: 0 }),
   );
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.y = 0.02;
@@ -75,7 +82,12 @@ export function buildArena(scene) {
 
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(33, 34.4, 64),
-    new THREE.MeshLambertMaterial({ color: 0xffd166 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xffb703,
+      emissiveIntensity: 0.45,
+      roughness: 0.5,
+    }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.05;
@@ -169,6 +181,7 @@ export function buildArena(scene) {
       d: size,
       color: CRATE_COLORS[Math.floor(rand() * CRATE_COLORS.length)],
       y: 0,
+      kind: "panel",
     });
   }
 
