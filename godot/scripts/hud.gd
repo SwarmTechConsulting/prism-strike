@@ -34,6 +34,7 @@ var _results: Control
 var _results_text: Label
 var _hint: Label
 
+var _hurt_dirs: Array = []  # [world position of attacker, time left]
 var _hit_t := 0.0
 var _hit_color := Color.WHITE
 var _flash_a := 0.0
@@ -118,22 +119,24 @@ func build(p_game: Node) -> void:
 
 
 func _build_select(root: Control) -> void:
-	_select = _panel(root, Vector2(760, 420))
+	_select = _panel(root, Vector2(1080, 640))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	_select.add_child(box)
-	_label(box, "PRISMSTRIKE  ·  PHASE 0 SLICE", 26, INK)
-	_label(box, "Pick a hero. You join blue with two bots against three red bots.", 16, QUIET)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
-	for id in HeroDB.SLICE_HEROES:
+	_label(box, "PRISMSTRIKE  ·  GREYBOX", 26, INK)
+	_label(box, "Pick a hero. You join blue with two bots against three red bots, one hero per role on each team.", 16, QUIET)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	box.add_child(grid)
+	for id in HeroDB.PLAYABLE:
 		var h: Dictionary = HeroDB.get_hero(id)
+		var cls: Dictionary = HeroDB.classes.get(h.get("className", ""), {})
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(340, 230)
-		b.text = "%s\n%s\n\n%s\nE  %s\nQ  %s" % [
-			h.get("callsign", id), h.get("name", ""), h.get("weapon", {}).get("name", ""),
+		b.custom_minimum_size = Vector2(330, 200)
+		b.text = "%s  ·  %s\n%s\n\n%s\nE  %s\nQ  %s" % [
+			h.get("callsign", id), cls.get("name", ""), h.get("name", ""), h.get("weapon", {}).get("name", ""),
 			h.get("ability", {}).get("name", ""), h.get("ultimate", {}).get("name", ""),
 		]
 		var sb := StyleBoxFlat.new()
@@ -145,9 +148,9 @@ func _build_select(root: Control) -> void:
 		var sbh := sb.duplicate()
 		sbh.bg_color = Color(h.get("color", "#888888")).darkened(0.3)
 		b.add_theme_stylebox_override("hover", sbh)
-		b.add_theme_font_size_override("font_size", 18)
+		b.add_theme_font_size_override("font_size", 16)
 		b.pressed.connect(func(): hero_chosen.emit(id))
-		row.add_child(b)
+		grid.add_child(b)
 	_label(box, "WASD move · Shift sprint · Ctrl/C crouch or slide · Space jump · LMB fire · RMB aim · R reload · E ability · Q ultimate · Tab scores · Esc release mouse", 13, QUIET)
 
 
@@ -180,6 +183,9 @@ func show_results(text: String) -> void:
 # ------------------------------------------------------------------ per frame
 func update_hud(delta: float) -> void:
 	_hit_t = maxf(0.0, _hit_t - delta)
+	for d in _hurt_dirs:
+		d[1] -= delta
+	_hurt_dirs = _hurt_dirs.filter(func(d): return d[1] > 0.0)
 	_flash_a = move_toward(_flash_a, 0.0, delta * 1.6)
 	_flash.color.a = _flash_a
 	_crosshair.queue_redraw()
@@ -197,7 +203,14 @@ func update_hud(delta: float) -> void:
 	_hero_label.text = "%s  ·  %s" % [p.hero.get("callsign", ""), p.weapon.get("name", "")]
 	_hp_bar.max_value = p.max_hp
 	_hp_bar.value = p.hp
-	_hp_text.text = "%d / %d" % [int(ceil(p.hp)), int(p.max_hp)] if p.alive else "Respawning in %.1f" % p.respawn_t
+	var status := ""
+	if p.shield > 0.0:
+		status += "   +%d shield" % int(ceil(p.shield))
+	if p.slow_t > 0.0:
+		status += "   SLOWED"
+	if p.buff_t > 0.0 or p.aura_t > 0.0:
+		status += "   ULT ACTIVE"
+	_hp_text.text = ("%d / %d" % [int(ceil(p.hp)), int(p.max_hp)] + status) if p.alive else "Respawning in %.1f" % p.respawn_t
 	if p.reload_t > 0.0:
 		_ammo.text = "Reloading…"
 	else:
@@ -229,8 +242,9 @@ func hit_marker(head: bool, lethal: bool) -> void:
 	_hit_color = KILL if lethal else (HEAD if head else Color.WHITE)
 
 
-func hurt(amount: float) -> void:
-	_flash_a = clampf(_flash_a + amount / 120.0, 0.0, 0.45)
+func hurt(amount: float, from: Vector3) -> void:
+	_flash_a = clampf(_flash_a + amount / 160.0, 0.0, 0.35)
+	_hurt_dirs.append([from, 1.0])
 
 
 func feed(killer: String, killer_team: String, victim: String, victim_team: String, weapon_name: String) -> void:
@@ -257,6 +271,14 @@ func _draw_crosshair() -> void:
 	c.draw_line(Vector2(gap, 0), Vector2(gap + arm, 0), col, 2.0)
 	c.draw_line(Vector2(0, -gap - arm), Vector2(0, -gap), col, 2.0)
 	c.draw_line(Vector2(0, gap), Vector2(0, gap + arm), col, 2.0)
+	# damage direction: an arc around the crosshair pointing at each recent attacker
+	var p: Combatant = game.player
+	if p and p.alive:
+		var fwd := -p.global_transform.basis.z
+		for d in _hurt_dirs:
+			var to: Vector3 = d[0] - p.global_position
+			var ang := atan2(fwd.x * to.z - fwd.z * to.x, fwd.x * to.x + fwd.z * to.z)
+			c.draw_arc(Vector2.ZERO, 90.0, ang - PI / 2 - 0.35, ang - PI / 2 + 0.35, 16, Color(1, 0.25, 0.4, d[1]), 5.0)
 	if _hit_t > 0.0:
 		var s := 14.0
 		var i := 6.0

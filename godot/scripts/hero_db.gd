@@ -6,8 +6,8 @@ var heroes: Dictionary = {}
 var classes: Dictionary = {}
 var modes: Dictionary = {}
 
-## Heroes playable in the Phase 0 slice. The other four load but are not offered yet.
-const SLICE_HEROES := ["bulwark", "prism"]
+## Hero select order: fighters, mages, healers.
+const PLAYABLE := ["bulwark", "nova", "prism", "cinder", "aegis", "gearwork"]
 
 
 func _ready() -> void:
