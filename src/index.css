@@ -4,43 +4,43 @@
 
 @layer base {
   :root {
-    --background: 44 44% 97%;
-    --foreground: 258 30% 9%;
+    --background: 249 100% 97%;
+    --foreground: 253 41% 13%;
     --card: 0 0% 100%;
-    --card-foreground: 258 30% 9%;
+    --card-foreground: 253 41% 13%;
     --popover: 0 0% 100%;
-    --popover-foreground: 258 30% 9%;
-    --primary: 265 84% 58%;
+    --popover-foreground: 253 41% 13%;
+    --primary: 251 100% 65%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 255 30% 95%;
-    --secondary-foreground: 258 30% 12%;
-    --muted: 255 30% 95%;
-    --muted-foreground: 256 10% 44%;
-    --accent: 190 92% 44%;
-    --accent-foreground: 0 0% 100%;
+    --secondary: 250 60% 94%;
+    --secondary-foreground: 253 41% 16%;
+    --muted: 250 60% 94%;
+    --muted-foreground: 253 19% 40%;
+    --accent: 342 100% 78%;
+    --accent-foreground: 253 41% 13%;
     --destructive: 352 82% 55%;
     --destructive-foreground: 0 0% 100%;
-    --border: 256 22% 89%;
-    --input: 256 22% 89%;
-    --ring: 265 84% 58%;
-    --radius: 1.1rem;
-    --font-heading: "Sora", ui-sans-serif, system-ui, sans-serif;
-    --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
-    --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+    --border: 253 25% 84%;
+    --input: 253 25% 84%;
+    --ring: 251 100% 65%;
+    --radius: 0.4rem;
+    --font-heading: Georgia, "Times New Roman", serif;
+    --font-body: "Helvetica Neue", Arial, sans-serif;
+    --font-display: Georgia, "Times New Roman", serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-    --chart-1: 265 84% 58%;
-    --chart-2: 190 92% 44%;
-    --chart-3: 340 82% 60%;
-    --chart-4: 84 70% 50%;
+    --chart-1: 251 100% 65%;
+    --chart-2: 342 100% 78%;
+    --chart-3: 190 80% 70%;
+    --chart-4: 265 84% 58%;
     --chart-5: 32 94% 58%;
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 258 30% 12%;
-    --sidebar-primary: 265 84% 58%;
+    --sidebar-background: 249 100% 97%;
+    --sidebar-foreground: 253 41% 16%;
+    --sidebar-primary: 251 100% 65%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 255 30% 95%;
-    --sidebar-accent-foreground: 258 30% 12%;
-    --sidebar-border: 256 22% 89%;
-    --sidebar-ring: 265 84% 58%;
+    --sidebar-accent: 250 60% 94%;
+    --sidebar-accent-foreground: 253 41% 16%;
+    --sidebar-border: 253 25% 84%;
+    --sidebar-ring: 251 100% 65%;
   }
 }
 
@@ -139,4 +139,41 @@
   50% {
     opacity: 1;
   }
+}
+
+/* Lavender Dusk lobby */
+@keyframes dusk-drift {
+  from {
+    transform: translateX(-40px);
+  }
+  to {
+    transform: translateX(50px) translateY(20px);
+  }
+}
+
+@keyframes dusk-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dusk-drift {
+  animation: dusk-drift 18s ease-in-out infinite alternate;
+}
+
+.dusk-up {
+  animation: dusk-up 1s ease-out both;
+}
+
+.dusk-det {
+  animation: dusk-up 0.45s ease-out both;
+}
+
+.dusk-marker-none::-webkit-details-marker {
+  display: none;
 }
