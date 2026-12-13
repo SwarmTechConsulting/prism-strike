@@ -1,6 +1,6 @@
 import { Image } from "@/components/ui/image";
 import { CLASS_INFO, CLASS_ORDER } from "@/lib/game/heroes";
-import { ART, FOCUS } from "./styles";
+import { FOCUS } from "./styles";
 
 export default function RosterSection({
   roster,
@@ -79,8 +79,8 @@ export default function RosterSection({
               {selected && (
                 <div className="dusk-det grid items-center gap-6 pb-[30px] sm:grid-cols-[220px_1fr_auto] sm:pl-[90px]">
                   <Image
-                    src={ART.portrait}
-                    alt={`${hero.callsign} portrait in soft rim light`}
+                    src={hero.portrait}
+                    alt={`${hero.callsign} in pearl-white armour and chrome trim`}
                     className="aspect-[4/5] w-[220px] border border-[#1A1430]/30"
                   />
                   <p className="text-[12.5px] leading-[1.7] text-[#4a4268]">{hero.bio}</p>

@@ -6,6 +6,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Image } from "@/components/ui/image";
 import { CLASS_INFO } from "@/lib/game/heroes";
 
 function StatBar({ label, value, color }) {
@@ -37,16 +38,23 @@ export default function HeroDetailDialog({ hero, open, onOpenChange, onSelect })
           style={{ background: `linear-gradient(135deg, ${hero.color}, ${hero.glow})` }}
         >
           <div className="absolute inset-0 bg-black/10" />
-          <div className="relative">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/85">
-              {cls.name} · {hero.timeline}
-            </p>
-            <DialogTitle className="mt-1 font-display text-3xl font-extrabold tracking-tight text-white">
-              {hero.callsign}
-            </DialogTitle>
-            <p className="text-sm text-white/85">
-              {hero.name} · {hero.home}
-            </p>
+          <div className="relative flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/85">
+                {cls.name} · {hero.timeline}
+              </p>
+              <DialogTitle className="mt-1 font-display text-3xl font-extrabold tracking-tight text-white">
+                {hero.callsign}
+              </DialogTitle>
+              <p className="text-sm text-white/85">
+                {hero.name} · {hero.home}
+              </p>
+            </div>
+            <Image
+              src={hero.portrait}
+              alt={`${hero.callsign} in pearl-white armour and chrome trim`}
+              className="hidden h-[136px] w-[109px] shrink-0 border border-white/50 sm:block"
+            />
           </div>
         </div>
 

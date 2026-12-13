@@ -79,14 +79,16 @@ export function buildHeroMesh(hero, team) {
     put(box(0.14, 0.2, 0.12, accentMat), 0.26, 1.02, 0.2);
     put(box(0.24, 0.14, 0.26, plateMat), -0.16, 0.78, 0.06);
     put(box(0.24, 0.14, 0.26, plateMat), 0.16, 0.78, 0.06);
+    // the glowing hoop she wears at the waist in her portrait
     const band = put(
-      new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 18), glowMat),
-      0.4,
-      1.0,
-      0.1,
+      new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.025, 6, 24), glowMat),
+      0,
+      0.96,
+      0,
       false,
     );
     band.rotation.x = Math.PI / 2;
+    band.rotation.z = 0.1;
   } else if (hero.id === "prism") {
     const cape = put(box(0.66, 1.05, 0.07, accentMat), 0, 1.12, -0.32);
     cape.rotation.x = 0.08;

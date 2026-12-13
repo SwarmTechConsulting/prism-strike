@@ -6,8 +6,6 @@ export const ART = {
     "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/9b2be2176f662a462aa685803ac24c7a_generated_9195a1b8.jpg",
     "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/b84066101d6a229eda07c6ee7d4b3771_generated_b9bd7ee2.jpg",
   ],
-  portrait:
-    "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/3bb6e0fb22731a6a78da1ed5f0c84f0f_generated_8d079171.jpg",
 };
 
 export const FOCUS =

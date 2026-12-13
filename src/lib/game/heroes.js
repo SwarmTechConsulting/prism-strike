@@ -37,6 +37,8 @@ export const HEROES = [
     home: "Callisto Yards",
     color: "#ff6a3d",
     glow: "#ffd166",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/4a59f69436de4cb05a1ecf42a920fe84_generated_image.png",
     hp: 220,
     speed: 6.4,
     quote: "Every door is a door if you bring enough shoulder.",
@@ -77,6 +79,8 @@ export const HEROES = [
     home: "Orbital Ring 4",
     color: "#ff3d81",
     glow: "#ffb3d1",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/656fcd89dd04905c3fae54ba4ba535fd_generated_image.png",
     hp: 195,
     speed: 6.9,
     quote: "Gravity is a habit. I quit.",
@@ -116,6 +120,8 @@ export const HEROES = [
     home: "Survey Station Halo",
     color: "#8b5cf6",
     glow: "#67e8f9",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/911c557784c5ee460bb76adf00792060_generated_image.png",
     hp: 165,
     speed: 6.2,
     quote: "I have already seen where you will be standing.",
@@ -156,6 +162,8 @@ export const HEROES = [
     home: "The Cinder Coast",
     color: "#ff9d2f",
     glow: "#ff4d6d",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/84443553c83c6d4bbc4e35f3375e1214_generated_image.png",
     hp: 170,
     speed: 6.1,
     quote: "Fire is only impolite if you leave survivors.",
@@ -195,6 +203,8 @@ export const HEROES = [
     home: "The Verdant Front",
     color: "#0fb98a",
     glow: "#a3e635",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/740a5662ea1e055b6b05040c1b93d254_generated_image.png",
     hp: 180,
     speed: 6.3,
     quote: "Stay standing. That is the whole plan.",
@@ -234,6 +244,8 @@ export const HEROES = [
     home: "Foundry Row",
     color: "#eab308",
     glow: "#7dd3fc",
+    portrait:
+      "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/0ec3546f11d50d47111b4cbfaf699ed5_generated_image.png",
     hp: 190,
     speed: 6.0,
     quote: "That is not a trap. It is an introduction.",
