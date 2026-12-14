@@ -153,6 +153,20 @@ func _build_title() -> void:
 	animated.append(feature)
 	_show_feature(false)
 
+	# web hub account, bottom right (grows up and left from the corner)
+	var hub := HubPanel.new()
+	hub.anchor_left = 1.0
+	hub.anchor_right = 1.0
+	hub.anchor_top = 1.0
+	hub.anchor_bottom = 1.0
+	hub.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hub.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hub.offset_left = -100.0
+	hub.offset_right = -100.0
+	hub.offset_top = -36.0
+	hub.offset_bottom = -36.0
+	_title.add_child(hub)
+
 	var foot := UiKit.label(_title, "", 16, UiKit.DIM, "body_bold")
 	UiKit.anchor(foot, 0.0, 1.0, Vector2(96, -48))
 	foot.text = _footer_text()

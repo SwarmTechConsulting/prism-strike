@@ -79,7 +79,7 @@ export const displayNameSchema = z
   .trim()
   .min(2, "At least 2 characters")
   .max(24, "At most 24 characters")
-  .regex(/^[\p{L}\p{N} _.\-]+$/u, "Letters, numbers, spaces, dots, dashes and underscores only");
+  .regex(/^[\p{L}\p{N} _.-]+$/u, "Letters, numbers, spaces, dots, dashes and underscores only");
 
 // ------------------------------------------------------------------ game token
 /**

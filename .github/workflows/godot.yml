@@ -1,11 +1,14 @@
 name: Godot build
 
-# Runs the headless bot-match smoke test, then exports desktop builds for
-# Linux, Windows and macOS and attaches them to the run as downloadable artifacts.
+# Runs the headless bot-match smoke test and the web hub upload test, then exports
+# desktop builds for Linux, Windows and macOS and attaches them to the run as
+# downloadable artifacts. Pushing a tag like v0.5.0 also publishes them as a
+# GitHub release, which the web hub's Download page links to.
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths: ["godot/**", ".github/workflows/godot.yml"]
   pull_request:
     paths: ["godot/**", ".github/workflows/godot.yml"]
@@ -17,6 +20,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the release step on v* tags
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +53,9 @@ jobs:
       - name: Smoke test (90 s all-bot match)
         run: ~/godot/godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 
+      - name: Web hub upload test (solo and online, against a local stand-in)
+        run: GODOT=~/godot/godot godot/tools/hub_test.sh 40
+
       - name: Export Linux, Windows and macOS
         run: |
           mkdir -p godot/export/linux godot/export/windows godot/export/macos
@@ -68,3 +76,15 @@ jobs:
         with:
           name: PrismStrike-macos
           path: godot/export/macos
+
+      - name: Publish release (v* tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cd godot/export
+          (cd linux && zip -qr ../PrismStrike-linux.zip .)
+          (cd windows && zip -qr ../PrismStrike-windows.zip .)
+          cp macos/PrismStrike.zip PrismStrike-macos.zip
+          gh release create "$GITHUB_REF_NAME" PrismStrike-linux.zip PrismStrike-windows.zip PrismStrike-macos.zip \
+            --repo "$GITHUB_REPOSITORY" --title "PrismStrike $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

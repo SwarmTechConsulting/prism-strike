@@ -14,7 +14,7 @@ const DEFAULT_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_PLAYERS := 6
 const TEAM_SIZE := 3
-const PROTOCOL := 1
+const PROTOCOL := 2  # 2: players send their web hub id (_hub_hello)
 const BEACON_EVERY := 1.0
 const LAN_TIMEOUT := 4.0
 
@@ -25,12 +25,15 @@ var my_name := "Player"
 var my_hero := ""
 var port := DEFAULT_PORT
 var players := {}  # peer id -> {"name": String, "hero": String, "team": String}
+var hub_ids := {}  # host only: peer id -> the public web hub id that player sent (see Hub)
 var status := ""
 var public_address := ""  # set when UPnP opens the port on the host's router
 var lan_games := {}  # "ip:port" -> {"name", "players", "in_match", "seen"}
 var use_upnp := true
 
 var _beacon: PacketPeerUDP
+var _sent_hub_id := "-"
+var _HUB_ID_RE := RegEx.create_from_string("^[A-Za-z0-9_-]*$")
 var _listener: PacketPeerUDP
 var _beacon_t := 0.0
 var _upnp: UPNP
@@ -104,6 +107,7 @@ func leave() -> void:
 	is_host = false
 	in_match = false
 	players = {}
+	hub_ids.clear()
 	public_address = ""
 	lobby_changed.emit()
 
@@ -161,6 +165,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	var who: String = players[id].name
 	players.erase(id)
+	hub_ids.erase(id)
 	if in_match:
 		var scene := get_tree().current_scene
 		if scene.get("net") and scene.net:
@@ -172,6 +177,8 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_connected() -> void:
 	_set_status("Connected. Waiting for the host…")
 	_hello.rpc_id(1, PROTOCOL, my_name, my_hero)
+	_sent_hub_id = "-"
+	send_hub_id()
 
 
 func _on_connection_failed() -> void:
@@ -206,6 +213,30 @@ func _hello(protocol: int, p_name: String, hero: String) -> void:
 	if in_match:
 		var scene := get_tree().current_scene
 		scene.net.host_late_join(id)
+
+
+## Client: tells the host this player's hub id (again if they link while connected).
+func send_hub_id() -> void:
+	if active and not is_host and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and _sent_hub_id != Hub.linked_id():
+		_sent_hub_id = Hub.linked_id()
+		_hub_hello.rpc_id(1, _sent_hub_id)
+
+
+## A joining player's public web hub id, so the host's match report credits their
+## career. Sent right after _hello (same channel, so it arrives after their slot exists).
+@rpc("any_peer", "call_remote", "reliable")
+func _hub_hello(hub_id: String) -> void:
+	if not is_host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if hub_id.length() > 64 or not _HUB_ID_RE.search(hub_id):
+		hub_id = ""
+	hub_ids[id] = hub_id
+	var scene := get_tree().current_scene
+	if scene and scene.get("net") and scene.net:
+		for c in scene.combatants:
+			if scene.net.peer_of(c) == id:
+				c.hub_id = hub_id
 
 
 @rpc("authority", "call_remote", "reliable")
