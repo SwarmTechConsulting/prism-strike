@@ -272,6 +272,8 @@ func attach_lobby(panel: Control) -> void:
 	panel.offset_left = 72.0
 	panel.offset_right = 72.0 + panel.custom_minimum_size.x
 	panel.offset_top = 160.0
+	if panel.has_method("_refresh"):
+		panel.call("_refresh")  # it built itself before it was in the tree
 
 
 func _hero_card(parent: Node, id: String) -> Button:
