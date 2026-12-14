@@ -16,6 +16,9 @@ var _blue_score: Label
 var _red_score: Label
 var _clock: Label
 var _mode_label: Label
+var _objective: Label
+var _marker: Control
+var _marker_label: Label
 var _blue_bar: ColorRect
 var _red_bar: ColorRect
 
@@ -140,6 +143,22 @@ func _build_score() -> void:
 	var mv := UiKit.vbox(mid, -4)
 	_clock = UiKit.label(mv, "5:00", 34, UiKit.PEARL, "display", HORIZONTAL_ALIGNMENT_CENTER)
 	_mode_label = UiKit.label(mv, "", 13, UiKit.QUIET, "display_semi", HORIZONTAL_ALIGNMENT_CENTER)
+	# objective line (zone, core or round state) under the score
+	_objective = UiKit.label(top, "", 18, UiKit.PEARL, "display_semi", HORIZONTAL_ALIGNMENT_CENTER)
+	_objective.position = Vector2(-360, 84)
+	_objective.custom_minimum_size = Vector2(720, 0)
+	_objective.add_theme_constant_override("outline_size", 8)
+	_objective.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.1, 0.85))
+	# on-screen marker over the objective, clamped to the screen edge when it is off screen
+	_marker = Control.new()
+	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marker.visible = false
+	_root.add_child(_marker)
+	_marker_label = UiKit.label(_marker, "◆", 26, UiKit.CYAN, "display", HORIZONTAL_ALIGNMENT_CENTER)
+	_marker_label.position = Vector2(-60, -22)
+	_marker_label.custom_minimum_size = Vector2(120, 0)
+	_marker_label.add_theme_constant_override("outline_size", 8)
+	_marker_label.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.1, 0.85))
 
 
 func _score_box(parent: Control, color: Color, pos: Vector2) -> Array:
@@ -303,6 +322,8 @@ func set_in_match(on: bool) -> void:
 		n.visible = on
 	if not on:
 		_board.visible = false
+		if _marker:
+			_marker.visible = false
 		_death.visible = false
 		_countdown.visible = false
 	elif game and game.player:
@@ -311,7 +332,7 @@ func set_in_match(on: bool) -> void:
 		_callsign.text = h.get("callsign", "")
 		_callsign.add_theme_color_override("font_color", Color(h.get("glow", "#ffffff")))
 		_weapon.text = h.get("weapon", {}).get("name", "").to_upper()
-		_mode_label.text = "%s · FIRST TO %d" % [game.mode.get("name", "").to_upper(), int(game.mode.get("target", 25))]
+		_mode_label.text = game.rules.label() if game.rules else game.mode.get("name", "").to_upper()
 		_shown_hp = game.player.hp
 
 
@@ -338,6 +359,7 @@ func update_hud(delta: float) -> void:
 	var t := int(ceil(game.time_left))
 	_clock.text = "%d:%02d" % [t / 60, t % 60]
 	_clock.add_theme_color_override("font_color", UiKit.RED if t <= 30 else UiKit.PEARL)
+	_update_objective()
 
 	_board_t -= delta
 	_board.visible = Input.is_action_pressed("scoreboard")
@@ -381,9 +403,36 @@ func update_hud(delta: float) -> void:
 
 	_death.visible = not p.alive and game.state == "playing"
 	if _death.visible:
-		_death_timer.text = "RESPAWNING IN %.1f" % maxf(0.0, p.respawn_t)
-		_death_bar.size.x = 600.0 * (1.0 - clampf(p.respawn_t / Combatant.RESPAWN_TIME, 0.0, 1.0))
+		var rt: float = game.rules.respawn_time if game.rules else Combatant.RESPAWN_TIME
+		_death_timer.text = game.rules.death_text(p) if game.rules else "RESPAWNING IN %.1f" % maxf(0.0, p.respawn_t)
+		_death_bar.size.x = 600.0 * (1.0 - clampf(p.respawn_t / rt, 0.0, 1.0)) if rt > 0.0 else 0.0
 	_hint.text = "Click to capture the mouse  ·  Esc for menu" if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and p.alive else ""
+
+
+func _update_objective() -> void:
+	var my_team: String = game.player.team if game.player else "blue"
+	var st: Dictionary = game.rules.status(my_team) if game.rules else {}
+	_objective.text = st.get("text", "")
+	_objective.add_theme_color_override("font_color", st.get("color", UiKit.PEARL))
+	var at: Vector3 = game.rules.marker() if game.rules else Vector3.INF
+	var cam := get_viewport().get_camera_3d()
+	_marker.visible = at != Vector3.INF and cam != null and game.state == "playing"
+	if not _marker.visible:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var behind := cam.is_position_behind(at)
+	var pos := cam.unproject_position(at)
+	if behind:
+		pos = vp - pos  # mirror, so the marker points the right way round
+	var margin := Vector2(60, 70)
+	var clamped := pos.clamp(margin, vp - margin)
+	if behind:
+		clamped.y = vp.y - margin.y
+	_marker.position = clamped
+	var d := int(cam.global_position.distance_to(at))
+	_marker_label.text = "◆\n%d M" % d
+	_marker_label.add_theme_color_override("font_color", st.get("color", UiKit.CYAN))
+	_marker_label.add_theme_font_size_override("font_size", 20)
 
 
 func _fill_board() -> void:

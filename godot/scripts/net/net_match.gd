@@ -93,11 +93,11 @@ func _send_snapshot() -> void:
 	for c in game.combatants:
 		rows.append([c.net_id, c.global_position, c.rotation.y, c.hp, c.shield, c.alive, c.ult_charge,
 			c.kills, c.deaths, int(c.damage_dealt), c.slow_t, c.buff_t, c.aura_t, c.respawn_t, c.spawn_guard_t])
-	_snap.rpc(tick, game.score.blue, game.score.red, game.time_left, rows)
+	_snap.rpc(tick, game.score.blue, game.score.red, game.time_left, rows, game.rules.sync_state() if game.rules else [])
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _snap(t: int, blue: int, red: int, time_left: float, rows: Array) -> void:
+func _snap(t: int, blue: int, red: int, time_left: float, rows: Array, objective: Array = []) -> void:
 	if game == null or t <= _last_snap_tick:
 		return
 	_last_snap_tick = t
@@ -107,6 +107,8 @@ func _snap(t: int, blue: int, red: int, time_left: float, rows: Array) -> void:
 	game.score.blue = blue
 	game.score.red = red
 	game.time_left = time_left
+	if game.rules:
+		game.rules.apply_state(objective)
 	for r in rows:
 		var c: Combatant = by_id.get(r[0])
 		if c == null:

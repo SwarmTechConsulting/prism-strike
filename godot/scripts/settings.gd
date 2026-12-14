@@ -38,6 +38,9 @@ var render_scale := 1.0
 var bot_difficulty := "normal"
 var damage_numbers := true
 var crosshair_color := "White"
+# match setup (the menus' map and mode pick)
+var map_id := "lumen_terrace"
+var mode_id := "tdm"
 
 # survives get_tree().reload_current_scene()
 var next_hero := ""  # start straight into a match with this hero
@@ -58,7 +61,7 @@ func _ready() -> void:
 func _keys() -> Array[String]:
 	return ["sensitivity", "scoped_sensitivity", "invert_y", "fov", "master_volume", "music_volume",
 		"sfx_volume", "ui_volume", "window_mode", "vsync", "fps_cap", "quality", "render_scale",
-		"bot_difficulty", "damage_numbers", "crosshair_color"]
+		"bot_difficulty", "damage_numbers", "crosshair_color", "map_id", "mode_id"]
 
 
 func load_settings() -> void:

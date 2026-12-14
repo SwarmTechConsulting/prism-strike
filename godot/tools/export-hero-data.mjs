@@ -16,5 +16,5 @@ fs.writeFileSync(
   path.join(out, "heroes.json"),
   JSON.stringify({ classes: heroes.CLASS_INFO, classOrder: heroes.CLASS_ORDER, heroes: heroes.HEROES }, null, 2) + "\n",
 );
-fs.writeFileSync(path.join(out, "modes.json"), JSON.stringify({ modes: modes.MODES }, null, 2) + "\n");
+fs.writeFileSync(path.join(out, "modes.json"), JSON.stringify({ modes: [...modes.MODES, ...(modes.GODOT_MODES || [])] }, null, 2) + "\n");
 console.log("Wrote godot/data/heroes.json and godot/data/modes.json");

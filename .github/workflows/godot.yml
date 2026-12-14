@@ -48,6 +48,9 @@ jobs:
       - name: Smoke test (90 s all-bot match)
         run: ~/godot/godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 
+      - name: Smoke test every map and mode
+        run: GODOT=~/godot/godot godot/tools/smoke_all.sh 90
+
       - name: Export Linux, Windows and macOS
         run: |
           mkdir -p godot/export/linux godot/export/windows godot/export/macos

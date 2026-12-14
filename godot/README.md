@@ -1,15 +1,18 @@
 # PrismStrike: Godot client
 
-The match in Godot 4.7: Phase 0 slice, Phase 1 core feel, the first real map, and the polish pass (menus, settings, sound, music and effects). The Base44 app stays the web hub (login, lobby, career); this project is the game client, shipped first as a PC download for Linux, Windows and macOS.
+The match in Godot 4.7: Phase 0 slice, Phase 1 core feel, the polish pass (menus, settings, sound, music and effects), and three maps with four modes. The Base44 app stays the web hub (login, lobby, career); this project is the game client, shipped first as a PC download for Linux, Windows and macOS.
 
 ## What is in it
 
-- **Front end:** a title screen over a slow fly-by of the arena with a rotating featured hero, a hero select with a live 3D preview, role groups, stats and the full kit, bot difficulty and Lock In, then a 3, 2, 1, FIGHT countdown.
+- **Front end:** a title screen over a slow fly-by of the arena with a rotating featured hero, a match setup screen (mode and map, with the chosen map flying by behind it), a hero select with a live 3D preview, role groups, stats and the full kit, bot difficulty and Lock In, then a 3, 2, 1, FIGHT countdown.
 - **Pause (Esc):** resume, settings, leave match or quit to desktop.
 - **Settings:** look and scoped sensitivity, invert Y, field of view, master, music, effects and interface volume, window mode, V-Sync, frame cap, a Low to Ultra quality preset, render scale (FSR below 100%), bot difficulty, damage numbers and crosshair colour. Saved to `user://settings.cfg`, which is `~/.local/share/godot/app_userdata/PrismStrike/` on Linux, `%APPDATA%\Godot\app_userdata\PrismStrike\` on Windows and `~/Library/Application Support/Godot/app_userdata/PrismStrike/` on macOS.
 - **End of match:** a victory, defeat or draw banner, the MVP on a turntable, both team tables, and play again, change hero or main menu.
 
-- **Map: Lumen Terrace.** A rooftop arena on a white megastructure at twilight, over a neon city. Roofed spawn rooms with three exits, a raised skywalk down the west side (ramps at both ends, a balcony with a ramp into the centre), a roofed colonnade down the east side with windows onto the centre, a prism monolith in the control ring, planters and graphite crates for cover, and a perch per side over the centre lane. Built in `scripts/arena.gd`; see [art/arena/README.md](art/arena/README.md) for textures and the sky.
+- **Maps:** three, each with spawns, health packs, a control zone and an escort track, so every mode plays on every map (`scripts/maps/`, listed in `scripts/maps/maps.gd`).
+  - **Lumen Terrace.** A rooftop arena on a white megastructure at twilight, over a neon city. Roofed spawn rooms with three exits, a raised skywalk down the west side (ramps at both ends, a balcony with a ramp into the centre), a roofed colonnade down the east side with windows onto the centre, a prism monolith in the control ring, planters and graphite crates for cover, and a perch per side over the centre lane. Built in `scripts/maps/lumen_terrace.gd`; see [art/arena/README.md](art/arena/README.md) for textures and the sky.
+  - **Halo Crescent.** A curved white terrace high on a megastructure at dusk, wrapped round an open light well, with giant white arches across the sky. Curved spawn rooms against the outer wall, four raised terraces with ramps, glass bridges east and west to a hub round a white spire (the control zone), and the escort track round the east side. Falling into the well is the drop. `scripts/maps/halo_crescent.gd`.
+  - **Neon Vault.** An indoor esports hall under neon light rigs: a round stage in the middle with six ramps, a holo pillar and a hanging light halo (the control zone), 4 m catwalks down both sides, crates and low walls on the floor, and a crowd in team colours behind the glass. `scripts/maps/neon_vault.gd`.
 - **Heroes:** all six, with weapons, abilities and ultimates from `data/heroes.json`:
   - Bulwark: Breach Scattergun, Ram Plate dash, Kinetic Overdrive
   - Nova: Twin Vectors, Shockwave Palm, Iron Hurricane
@@ -17,10 +20,15 @@ The match in Godot 4.7: Phase 0 slice, Phase 1 core feel, the first real map, an
   - Cinder: Ember Lance, homing Seeker Orb, Meteor Chorus
   - Aegis: Caduceus Sidearm, Bloom Field, Aegis Bloom (team heal and overshield)
   - Gearwork: Rivet Driver, Snare Mine (burst and slow), Cogstorm Turret
-- **Match:** Respawn Clash from `data/modes.json`: 3v3, first to 25 or 5 minutes. You join blue with two bots against three red bots, with one fighter, one mage and one healer per team.
+- **Modes** (`data/modes.json`, rules in `scripts/modes/`): 3v3, you join blue with two bots against three red bots, one fighter, one mage and one healer per team.
+  - **Respawn Clash:** first to 25 eliminations or the most at 5 minutes, 3 s respawns.
+  - **Prism Control:** king of the hill. Stand in the zone alone to capture it (4 s, faster with more heroes); the owner banks a point a second while no enemy stands in it. First to 100 or most at 5 minutes, 4 s respawns.
+  - **Prism Escort:** one prism core on a track through the middle. Stand next to it to push it towards the enemy gate (faster with more pushers, stopped by any enemy beside it). Deliver it to win, or be deeper into enemy ground at 5 minutes. 5 s respawns.
+  - **Elimination:** one life per round, first to three rounds. A round goes to the team that wipes the other, or, when its 75 s clock runs out, to the team with more heroes standing.
+  - The HUD shows the objective state under the score (capturing, contested, metres to the gate, heroes alive) and a marker over the zone or the core.
 - **Movement:** sprint, crouch-slide out of a sprint, coyote-time jumps, jump buffering, air control, and ledge mantling.
 - **Combat:** hitscan pellets with spread, per-weapon recoil, damage falloff (not on the rail), 1.5x headshots, overshield, reloads, ultimate charge from damage dealt, health packs.
-- **Bots:** navmesh pathing and a small utility brain: retreat to health packs when low, break line of sight while reloading or under heavy fire, fighters flank, healers trail the most wounded ally. Easy, normal and hard tiers change only reaction time and aim error.
+- **Bots:** navmesh pathing and a small utility brain: retreat to health packs when low, break line of sight while reloading or under heavy fire, fighters flank, healers trail the most wounded ally. In Prism Control and Prism Escort they play the objective: they head for the zone or the spot behind the core, fight on the move, and hold there. Easy, normal and hard tiers change only reaction time and aim error.
 - **Feedback:** hit, headshot and kill markers and sounds, floating damage numbers, arcs that point at whoever is shooting you, damage flash, a low-health vignette, elimination banners with double and triple elim callouts, and a death camera that turns to whoever got you.
 - **Animation and effects:** heroes play idle, run, shooting, hit flinch and death clips, flash white when hit, and shatter into prism shards after the death clip. Muzzle flashes, impact sparks, explosions with smoke and light, dash trails, heal motes, a two-layer Starfall Lance beam, projectile trails and spawn columns (`scripts/vfx.gd`).
 - **HUD:** team score boxes with progress bars and clock, hero portrait with segmented health and shield, ammo with reload bar, radial ability and ultimate meters, styled kill feed (headshots marked, your kills in gold), Tab scoreboard.
@@ -55,9 +63,13 @@ Runs an all-bot 3v3 (random heroes, role-locked) with no window and exits 0 when
 ```sh
 godot --headless --path godot --import   # first run on a fresh clone, or after adding scripts or models
 godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
+godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90 --map=neon_vault --mode=payload
+godot/tools/smoke_all.sh 90   # every map in every mode (12 matches, about a minute)
 ```
 
-To capture a screenshot (needs a display): `-- --screenshot=out.png --screen=title` (or `select`, `settings`), `--hero=cinder` for a first-person view in a match, `--hero=nova --screen=pause` for the pause menu, `--hero=bulwark --screen=results --seconds=12` for the end screen, and `--view=x,y,z,tx,ty,tz` for the map from a fixed camera with the HUD hidden (for example `--view=60,42,78,0,0,8` for the overview). Screenshots live in `docs/screenshots/`.
+In objective modes the test also checks the bots played the objective (captured the zone, moved the core, or finished a round). `--map` and `--mode` work for every flag below too.
+
+To capture a screenshot (needs a display): `-- --screenshot=out.png --screen=title` (or `select`, `settings`), `--hero=cinder` for a first-person view in a match, `--hero=nova --screen=pause` for the pause menu, `--hero=bulwark --screen=results --seconds=12` for the end screen, `--screen=match` for the match setup screen, and `--view=x,y,z,tx,ty,tz` for the map from a fixed camera with the HUD hidden (for example `--view=60,42,78,0,0,8` for the Lumen Terrace overview). Add `--autotest --shot-at=30` to a `--view` shot to catch bots playing the objective 30 seconds in. Screenshots live in `docs/screenshots/`.
 
 ## Hero models
 
@@ -69,7 +81,7 @@ One player hosts and everyone else joins them. There are no dedicated servers an
 
 1. **Host:** on the hero select screen, type a name in the **Play online** panel and click **Host a game**. The panel shows the address friends should use. On a home network the game also asks the router to open UDP port 7777 (UPnP); if the router refuses, forward UDP 7777 to the host PC by hand for internet play. The first time, Windows may ask to let PrismStrike through the firewall.
 2. **Join:** pick the host from **Games on your network**, or type their address (`IP` or `IP:port`) and click **Join**.
-3. Everyone picks a hero (click a hero card), optionally switches team, and the host clicks **Start match**. Bots fill every empty slot up to 3v3 and cover the roles the humans left open.
+3. The host picks the mode and map (**Change mode or map** in the panel); everyone else sees the pick in the panel and the map behind the menu. Everyone picks a hero (click a hero card), optionally switches team, and the host clicks **Start match**. Bots fill every empty slot up to 3v3 and cover the roles the humans left open.
 4. Players can join a match in progress: they take over a bot (and its hero). If someone leaves, a bot takes their slot back. After the match the host's **Play again** returns everyone to the lobby.
 
 How it works (`scripts/net/`):
@@ -87,6 +99,7 @@ A host and a client play a real-time match on localhost, each driven by an autop
 
 ```sh
 godot/tools/net_test.sh 60   # seconds of match time; set GODOT=/path/to/godot if needed
+HOST_ARGS="--map=halo_crescent --mode=elim" godot/tools/net_test.sh 60   # the host picks the map and mode; clients follow the lobby
 ```
 
 ## Hero data

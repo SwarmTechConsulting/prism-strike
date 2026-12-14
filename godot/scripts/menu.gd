@@ -1,15 +1,28 @@
 class_name MainMenu
 extends CanvasLayer
-## Front end over the live arena: title screen, hero select and settings.
-## Emits play_requested(hero_id) when a hero is locked in.
+## Front end over the live arena: title screen, match setup (mode and map),
+## hero select and settings. Emits play_requested(hero_id) when a hero is locked in.
+## The arena behind the menus follows the map pick (game._sync_menu_choice).
 
 signal play_requested(hero_id: String)
 
-const VERSION := "v0.4 preview"
+const VERSION := "v0.5 preview"
+const MODE_ORDER := ["tdm", "control", "payload", "elim"]
 
 var _root: Control
 var _title: Control
 var _select: Control
+var _match: Control
+var _play_sub: Label
+var _select_sub: Label
+# match setup
+var _mode_cards := {}
+var _map_cards := {}
+var _info_mode_name: Label
+var _info_mode_desc: Label
+var _info_mode_rules: Label
+var _info_map_name: Label
+var _info_map_desc: Label
 var _settings: SettingsPanel
 var _feature_img: TextureRect
 var _feature_name: Label
@@ -39,7 +52,10 @@ func _ready() -> void:
 	_root.theme = UiKit.theme()
 	add_child(_root)
 	_build_title()
+	_build_match()
 	_build_select()
+	Settings.changed.connect(_refresh_match)
+	Net.lobby_changed.connect(_refresh_match)
 	_settings = SettingsPanel.new()
 	_settings.visible = false
 	_settings.closed.connect(func(): show_screen("title"))
@@ -48,13 +64,19 @@ func _ready() -> void:
 
 
 func show_screen(screen: String) -> void:
+	if screen == "match" and Net.active and not Net.is_host:
+		screen = "select"  # online, the host picks the map and mode
 	_title.visible = screen == "title"
+	_match.visible = screen == "match"
 	_select.visible = screen == "select"
 	_settings.visible = screen == "settings"
+	_refresh_match()
 	match screen:
 		"title":
 			for c in _title.get_meta("animated", []):
 				UiKit.intro(c, Vector2(-50, 0), c.get_meta("delay", 0.0))
+		"match":
+			UiKit.intro(_match, Vector2(0, 20))
 		"select":
 			_pick(_picked if _picked != "" else HeroDB.PLAYABLE[0], false)
 			_refresh_difficulty()
@@ -65,10 +87,10 @@ func show_screen(screen: String) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("ui_cancel") and _select.visible:
+	if event.is_action_pressed("ui_cancel") and (_select.visible or _match.visible):
 		get_viewport().set_input_as_handled()
 		Audio.ui("ui_back")
-		show_screen("title")
+		show_screen("match" if _select.visible and not Net.active else "title")
 
 
 func _process(delta: float) -> void:
@@ -112,9 +134,9 @@ func _build_title() -> void:
 	buttons.add_theme_constant_override("separation", 14)
 	buttons.position = Vector2(96, 330)
 	_title.add_child(buttons)
-	var play := UiKit.button(buttons, "PLAY", func(): show_screen("select"), Vector2(380, 76), 34, true)
-	play.tooltip_text = "Respawn Clash on Lumen Terrace, 3v3 with bots"
-	UiKit.label(buttons, "   RESPAWN CLASH  ·  LUMEN TERRACE  ·  VS BOTS", 17, UiKit.QUIET, "body_bold")
+	var play := UiKit.button(buttons, "PLAY", func(): show_screen("match"), Vector2(380, 76), 34, true)
+	play.tooltip_text = "Pick a mode and a map, then a hero. 3v3, bots fill the empty slots."
+	_play_sub = UiKit.label(buttons, "", 17, UiKit.QUIET, "body_bold")
 	UiKit.spacer(buttons, 6)
 	UiKit.button(buttons, "HEROES", func(): show_screen("select"), Vector2(320, 56), 22)
 	UiKit.button(buttons, "SETTINGS", func(): show_screen("settings"), Vector2(320, 56), 22)
@@ -179,6 +201,190 @@ func _show_feature(fade: bool) -> void:
 		tw.parallel().tween_property(n, "modulate:a", 1.0, 0.35)
 
 
+# ------------------------------------------------------------------ match setup
+func _build_match() -> void:
+	_match = Control.new()
+	_match.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_match.visible = false
+	_root.add_child(_match)
+	UiKit.side_shade(_match, true, 0.9)
+	UiKit.vertical_shade(_match, 0.2, 0.9)
+
+	var head := Control.new()
+	head.position = Vector2(72, 44)
+	_match.add_child(head)
+	UiKit.label(head, "CHOOSE YOUR MATCH", 52, UiKit.PEARL, "display")
+	var sub := UiKit.label(head, "3V3  ·  BOTS FILL EVERY EMPTY SLOT  ·  EVERY MODE ON EVERY MAP", 18, UiKit.CYAN, "display_semi")
+	sub.position = Vector2(4, 66)
+
+	var modes := VBoxContainer.new()
+	modes.position = Vector2(72, 150)
+	modes.add_theme_constant_override("separation", 10)
+	_match.add_child(modes)
+	UiKit.label(modes, "MODE", 16, UiKit.DIM, "display_semi")
+	for id in MODE_ORDER:
+		if HeroDB.modes.has(id):
+			_mode_cards[id] = _mode_card(modes, HeroDB.modes[id])
+
+	var maps := VBoxContainer.new()
+	UiKit.anchor(maps, 0.0, 1.0, Vector2(72, -330))
+	maps.add_theme_constant_override("separation", 10)
+	_match.add_child(maps)
+	UiKit.label(maps, "MAP", 16, UiKit.DIM, "display_semi")
+	var row := UiKit.hbox(maps, 18)
+	for m in Maps.LIST:
+		_map_cards[m.id] = _map_card(row, m)
+
+	# what the pick means, right
+	var info := PanelContainer.new()
+	UiKit.anchor(info, 1.0, 0.0, Vector2(-600, 150))
+	info.custom_minimum_size = Vector2(540, 0)
+	info.add_theme_stylebox_override("panel", UiKit.panel(UiKit.BG, UiKit.VIOLET, 0.0, 24))
+	_match.add_child(info)
+	var col := UiKit.vbox(info, 6)
+	UiKit.label(col, "MODE", 15, UiKit.DIM, "display_semi")
+	_info_mode_name = UiKit.label(col, "", 40, UiKit.PEARL, "display")
+	_info_mode_desc = UiKit.label(col, "", 18, UiKit.INK, "body")
+	_info_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_mode_desc.custom_minimum_size = Vector2(490, 0)
+	_info_mode_rules = UiKit.label(col, "", 17, UiKit.QUIET, "body_bold")
+	UiKit.spacer(col, 10)
+	UiKit.label(col, "MAP", 15, UiKit.DIM, "display_semi")
+	_info_map_name = UiKit.label(col, "", 32, UiKit.PEARL, "display")
+	_info_map_desc = UiKit.label(col, "", 17, UiKit.QUIET, "body")
+	_info_map_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_info_map_desc.custom_minimum_size = Vector2(490, 0)
+
+	var back := UiKit.button(_match, "‹  BACK", func(): show_screen("title"), Vector2(170, 50), 19)
+	UiKit.anchor(back, 1.0, 0.0, Vector2(-240, 50))
+	var go := UiKit.button(_match, "CHOOSE HERO  ›", func(): show_screen("select"), Vector2(440, 72), 30, true)
+	go.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiKit.anchor(go, 1.0, 1.0, Vector2(-520, -130))
+
+
+func _mode_card(parent: Node, m: Dictionary) -> Button:
+	var accent := Color(m.get("accent", "#67e8f9"))
+	var b := _card_button(Vector2(470, 84), accent)
+	var bar := ColorRect.new()
+	bar.color = accent
+	bar.position = Vector2(10, 12)
+	bar.size = Vector2(5, 60)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(bar)
+	var n := UiKit.label(b, m.get("name", "").to_upper(), 28, UiKit.PEARL, "display")
+	n.position = Vector2(30, 6)
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t := UiKit.label(b, m.get("tagline", ""), 17, UiKit.QUIET, "body_bold")
+	t.position = Vector2(31, 46)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.pressed.connect(func():
+		Audio.ui("ui_click")
+		Settings.set_value("mode_id", m.get("id", "tdm")))
+	parent.add_child(b)
+	return b
+
+
+func _map_card(parent: Node, m: Dictionary) -> Button:
+	var accent := Color(m.get("accent", "#67e8f9"))
+	var b := _card_button(Vector2(330, 230), accent)
+	b.clip_contents = true
+	var img := TextureRect.new()
+	img.texture = Maps.preview(m.id)
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	img.set_anchors_preset(Control.PRESET_FULL_RECT)
+	img.offset_left = 4
+	img.offset_top = 4
+	img.offset_right = -4
+	img.offset_bottom = -4
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(img)
+	var band := ColorRect.new()
+	band.color = Color(0.05, 0.03, 0.12, 0.84)
+	band.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	band.offset_top = -62
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(band)
+	var n := UiKit.label(band, m.name.to_upper(), 24, UiKit.PEARL, "display")
+	n.position = Vector2(16, 4)
+	var t := UiKit.label(band, m.tagline.to_upper(), 14, accent, "display_semi")
+	t.position = Vector2(17, 36)
+	b.pressed.connect(func():
+		Audio.ui("ui_click")
+		Settings.set_value("map_id", m.id))
+	parent.add_child(b)
+	return b
+
+
+func _card_button(size: Vector2, accent: Color) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = size
+	b.focus_mode = Control.FOCUS_ALL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.06, 0.2, 0.86)
+	sb.border_color = Color(1, 1, 1, 0.14)
+	sb.set_border_width_all(2)
+	sb.skew = Vector2(UiKit.SKEW * 0.4, 0)
+	sb.set_corner_radius_all(3)
+	b.add_theme_stylebox_override("normal", sb)
+	var sbh := sb.duplicate()
+	sbh.border_color = accent
+	b.add_theme_stylebox_override("hover", sbh)
+	b.add_theme_stylebox_override("pressed", sbh)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.set_meta("accent", accent)
+	b.mouse_entered.connect(func(): Audio.ui("ui_hover", -6.0))
+	return b
+
+
+## The current pick: the host's online, the player's own offline.
+func current_map() -> String:
+	return Net.match_map if Net.active else Settings.map_id
+
+
+func current_mode() -> String:
+	return Net.match_mode if Net.active else Settings.mode_id
+
+
+func _refresh_match() -> void:
+	if _match == null:
+		return
+	var mode_id := current_mode()
+	var map_id := current_map()
+	var m: Dictionary = HeroDB.get_mode(mode_id)
+	var mi: Dictionary = Maps.info(map_id)
+	for cards in [_mode_cards, _map_cards]:
+		for id in cards:
+			var card: Button = cards[id]
+			var sel: bool = id == (mode_id if cards == _mode_cards else map_id)
+			var sb: StyleBoxFlat = card.get_theme_stylebox("normal").duplicate()
+			sb.border_color = card.get_meta("accent") if sel else Color(1, 1, 1, 0.14)
+			sb.set_border_width_all(4 if sel else 2)
+			sb.bg_color = Color(0.16, 0.1, 0.32, 0.92) if sel else Color(0.09, 0.06, 0.2, 0.86)
+			card.add_theme_stylebox_override("normal", sb)
+	_info_mode_name.text = m.get("name", "").to_upper()
+	_info_mode_name.add_theme_color_override("font_color", Color(m.get("accent", "#ffffff")).lightened(0.2))
+	_info_mode_desc.text = m.get("description", "")
+	var rules: Array = m.get("rules", [])
+	_info_mode_rules.text = "\n".join(rules.map(func(r): return "•  " + r))
+	_info_map_name.text = mi.name.to_upper()
+	_info_map_desc.text = mi.description
+	var line := "%s  ·  %s" % [m.get("name", "").to_upper(), mi.name.to_upper()]
+	if _play_sub:
+		_play_sub.text = "   %s  ·  VS BOTS" % line
+	if _select_sub:
+		_select_sub.text = "%s  ·  %s  ·  ONE OF EACH ROLE PER TEAM" % [line, _goal_text(m)]
+
+
+static func _goal_text(m: Dictionary) -> String:
+	match m.get("id", ""):
+		"payload":
+			return "DELIVER THE CORE"
+		"elim":
+			return "FIRST TO %d ROUNDS" % int(m.get("target", 3))
+	return "FIRST TO %d" % int(m.get("target", 25))
+
+
 # ------------------------------------------------------------------ hero select
 func _build_select() -> void:
 	_select = Control.new()
@@ -195,8 +401,8 @@ func _build_select() -> void:
 	head.position = Vector2(72, 44)
 	_select.add_child(head)
 	UiKit.label(head, "CHOOSE YOUR HERO", 52, UiKit.PEARL, "display")
-	var sub := UiKit.label(head, "RESPAWN CLASH  ·  LUMEN TERRACE  ·  FIRST TO 25  ·  ONE OF EACH ROLE PER TEAM", 18, UiKit.CYAN, "display_semi")
-	sub.position = Vector2(4, 66)
+	_select_sub = UiKit.label(head, "", 18, UiKit.CYAN, "display_semi")
+	_select_sub.position = Vector2(4, 66)
 
 	_stage = HeroStage.new(Vector2i(520, 560))
 	_stage.position = Vector2(330, 110)
@@ -247,7 +453,7 @@ func _build_select() -> void:
 				_cards[id] = _hero_card(cards, id)
 
 	# back (top right), bot difficulty and lock in (bottom right)
-	var back := UiKit.button(_select, "‹  BACK", func(): show_screen("title"), Vector2(170, 50), 19)
+	var back := UiKit.button(_select, "‹  BACK", func(): show_screen("title" if Net.active else "match"), Vector2(170, 50), 19)
 	UiKit.anchor(back, 1.0, 0.0, Vector2(-240, 50))
 	var right := VBoxContainer.new()
 	UiKit.anchor(right, 1.0, 1.0, Vector2(-520, -206))
