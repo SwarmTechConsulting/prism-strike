@@ -31,7 +31,7 @@ const CLIENT := "prismstrike-godot"
 var install_id := ""
 var session_id := ""
 var posthog_key := ""
-var posthog_host := "https://us.i.posthog.com"
+var posthog_host := "https://eu.i.posthog.com"
 var glitchtip_dsn := ""
 var environment := "release"
 var match_log_path := MATCH_LOG
@@ -58,6 +58,10 @@ func _ready() -> void:
 			forced = "0"
 		elif arg.begins_with("--match-log="):
 			match_log_path = arg.get_slice("=", 1)
+		elif arg == "--telemetry-test":  # sends one test error, to check the GlitchTip setup
+			get_tree().create_timer(1.0).timeout.connect(func(): push_error("PrismStrike telemetry test error (safe to ignore)"))
+		elif arg == "--telemetry-crash-test":  # crashes on purpose; the next launch reports it
+			get_tree().create_timer(1.0).timeout.connect(func(): OS.crash("PrismStrike telemetry crash test"))
 	if OS.has_feature("editor"):
 		environment = "editor"
 	elif DisplayServer.get_name() == "headless":

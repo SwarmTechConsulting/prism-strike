@@ -48,6 +48,26 @@ jobs:
       - name: Smoke test (90 s all-bot match)
         run: ~/godot/godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 
+      # Crash reports and match stats (godot/docs/telemetry.md). Skipped when the
+      # secrets are not set, and on pull requests from forks, which get no secrets.
+      - name: Bake telemetry keys into the builds
+        env:
+          POSTHOG_KEY: ${{ secrets.PRISMSTRIKE_POSTHOG_KEY }}
+          POSTHOG_HOST: ${{ vars.PRISMSTRIKE_POSTHOG_HOST }}
+          GLITCHTIP_DSN: ${{ secrets.PRISMSTRIKE_GLITCHTIP_DSN }}
+        run: |
+          if [ -z "$POSTHOG_KEY$GLITCHTIP_DSN" ]; then
+            echo "No telemetry secrets set: builds will not send crash reports or match stats."
+            exit 0
+          fi
+          {
+            echo "[telemetry]"
+            echo "posthog_key=\"$POSTHOG_KEY\""
+            echo "posthog_host=\"${POSTHOG_HOST:-https://eu.i.posthog.com}\""
+            echo "glitchtip_dsn=\"$GLITCHTIP_DSN\""
+          } > godot/telemetry.cfg
+          echo "Telemetry keys baked in (PostHog: ${POSTHOG_KEY:+yes}, GlitchTip: ${GLITCHTIP_DSN:+yes})."
+
       - name: Export Linux, Windows and macOS
         run: |
           mkdir -p godot/export/linux godot/export/windows godot/export/macos

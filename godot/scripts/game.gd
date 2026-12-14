@@ -826,6 +826,7 @@ func _report_and_quit() -> void:
 	if net:
 		ok = _report_net() and ok
 		await get_tree().create_timer(1.0).timeout  # let the last reliable messages reach the other side
+	await Telemetry.wait_for_sends()
 	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
 	Sfx.clear()
 	Net.leave()
