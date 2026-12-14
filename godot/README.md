@@ -1,9 +1,10 @@
-# PrismStrike: Godot greybox
+# PrismStrike: Godot client
 
-A greybox build of the match in Godot 4.7 (Phase 0 slice plus Phase 1 core feel). The Base44 app stays the web hub (login, lobby, career); this project is the game client.
+The match in Godot 4.7: Phase 0 slice, Phase 1 core feel, and the first real map. The Base44 app stays the web hub (login, lobby, career); this project is the game client.
 
 ## What is in it
 
+- **Map: Lumen Terrace.** A rooftop arena on a white megastructure at twilight, over a neon city. Roofed spawn rooms with three exits, a raised skywalk down the west side (ramps at both ends, a balcony with a ramp into the centre), a roofed colonnade down the east side with windows onto the centre, a prism monolith in the control ring, planters and graphite crates for cover, and a perch per side over the centre lane. Built in `scripts/arena.gd`; see [art/arena/README.md](art/arena/README.md) for textures and the sky.
 - **Heroes:** all six, with weapons, abilities and ultimates from `data/heroes.json`:
   - Bulwark: Breach Scattergun, Ram Plate dash, Kinetic Overdrive
   - Nova: Twin Vectors, Shockwave Palm, Iron Hurricane
@@ -19,7 +20,7 @@ A greybox build of the match in Godot 4.7 (Phase 0 slice plus Phase 1 core feel)
 - **HUD:** score and clock, health with shield and status, ammo, ability and ultimate meters, kill feed, Tab scoreboard, hero select and results screens.
 - **Sound:** placeholder effects synthesised in code (`scripts/sfx.gd`), so there are no audio files or licences yet.
 
-The arena, heroes and effects are placeholders on purpose. Phase 2 of the plan replaces them with real art.
+Hero models and effects are still placeholders; Phase 2 of the plan replaces them with real art.
 
 ## Run it
 
@@ -38,7 +39,7 @@ godot --headless --path godot --import   # first run on a fresh clone, or after 
 godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 ```
 
-To capture a screenshot (needs a display): `-- --screenshot=out.png` shows hero select, and adding `--hero=cinder` captures a first-person view.
+To capture a screenshot (needs a display): `-- --screenshot=out.png` shows hero select, adding `--hero=cinder` captures a first-person view, and `--view=x,y,z,tx,ty,tz` captures the map from a fixed camera with the HUD hidden (for example `--view=60,42,78,0,0,8` for the overview).
 
 ## Hero models
 
