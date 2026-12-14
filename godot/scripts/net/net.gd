@@ -1,7 +1,10 @@
 extends Node
-## Player-hosted online play (autoload "Net"). One player hosts over ENet and is
-## authoritative; up to five others join by IP or from the LAN list. Bots fill
-## every empty slot up to 3v3. No dedicated servers and no third-party relay.
+## Player-hosted online play (autoload "Net"). One player hosts and is
+## authoritative; up to five others join. Bots fill every empty slot up to 3v3.
+## No dedicated game servers. Two ways to connect:
+##   - LAN and IP: ENet on UDP 7777 (UPnP, or a manual port forward, for internet play);
+##   - invite code: WebRTC peer to peer with NAT punchthrough and a relay fallback,
+##     codes swapped through the web hub (InviteLink, scripts/net/invite.gd).
 ##
 ## This node owns the connection and the lobby. In-match traffic lives in
 ## NetMatch (scripts/net/net_match.gd), a child of the match scene.
@@ -14,7 +17,8 @@ const DEFAULT_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_PLAYERS := 6
 const TEAM_SIZE := 3
-const PROTOCOL := 2  # 2: lobby carries the map and mode
+const PROTOCOL := 3  # 2: players send their web hub id (_hub_hello); 3: the lobby carries the map and mode
+const INVITE_JOIN_TIMEOUT := 40.0
 const BEACON_EVERY := 1.0
 const LAN_TIMEOUT := 4.0
 
@@ -25,18 +29,25 @@ var my_name := "Player"
 var my_hero := ""
 var port := DEFAULT_PORT
 var players := {}  # peer id -> {"name": String, "hero": String, "team": String}
+var hub_ids := {}  # host only: peer id -> the public web hub id that player sent (see Hub)
 var status := ""
 var public_address := ""  # set when UPnP opens the port on the host's router
 var lan_games := {}  # "ip:port" -> {"name", "players", "in_match", "seen"}
 var use_upnp := true
+var via_invite := false  # this session runs over an invite code (WebRTC), not ENet
+var invite_code := ""  # host: the code to share; guest: the code being joined
+var invite: InviteLink
 var match_map := "lumen_terrace"  # the host's pick, shown to everyone in the lobby
 var match_mode := "tdm"
 
 var _beacon: PacketPeerUDP
+var _sent_hub_id := "-"
+var _HUB_ID_RE := RegEx.create_from_string("^[A-Za-z0-9_-]*$")
 var _listener: PacketPeerUDP
 var _beacon_t := 0.0
 var _upnp: UPNP
 var _upnp_thread: Thread
+var _invite_wait := 0.0  # guest: seconds left to reach the host by invite code
 
 
 func _ready() -> void:
@@ -47,6 +58,11 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	if DisplayServer.get_name() == "headless":
 		use_upnp = false
+	invite = InviteLink.new()
+	invite.name = "Invite"
+	add_child(invite)
+	invite.code_ready.connect(_on_invite_code)
+	invite.failed.connect(_on_invite_failed)
 	Settings.changed.connect(_on_settings_changed)
 
 
@@ -105,10 +121,77 @@ func join_game(address: String, p_port := DEFAULT_PORT) -> bool:
 	return true
 
 
+## Hosts with an invite code: friends anywhere join by typing it, no port forwarding.
+func host_invite() -> bool:
+	leave()
+	if not InviteLink.available():
+		_set_status("Invite codes need the WebRTC add-on, which this build lacks. Host on LAN or by IP instead.")
+		return false
+	invite.start_host(my_name, PROTOCOL)
+	multiplayer.multiplayer_peer = invite.rtc
+	active = true
+	is_host = true
+	via_invite = true
+	in_match = false
+	invite_code = ""
+	match_map = Settings.map_id
+	match_mode = Settings.mode_id
+	players = {1: {"name": my_name, "hero": my_hero, "team": "blue"}}
+	_set_status("Getting an invite code…")
+	lobby_changed.emit()
+	return true
+
+
+## Joins a friend's game by invite code.
+func join_invite(code: String) -> bool:
+	leave()
+	if code.strip_edges().length() < 6:
+		_set_status("Type the 6-letter invite code first.")
+		return false
+	if not InviteLink.available():
+		_set_status("Invite codes need the WebRTC add-on, which this build lacks.")
+		return false
+	invite.start_join(code, my_name, PROTOCOL)
+	active = true
+	is_host = false
+	via_invite = true
+	in_match = false
+	invite_code = invite.code
+	players = {}
+	_invite_wait = INVITE_JOIN_TIMEOUT
+	_set_status("Looking up code %s…" % invite_code)
+	lobby_changed.emit()
+	return true
+
+
+func _on_invite_code(code: String) -> void:
+	invite_code = code
+	if is_host:
+		_set_status("Invite code %s is ready. It works until you leave." % code)
+	else:
+		multiplayer.multiplayer_peer = invite.rtc
+		_set_status("Found the game. Connecting to the host…")
+	lobby_changed.emit()
+
+
+func _on_invite_failed(reason: String) -> void:
+	var host := is_host
+	leave()
+	if host:
+		_set_status(reason + " You can still host on LAN or by IP.")
+	else:
+		_set_status(reason)
+
+
 ## Closes the connection and goes back to offline play.
 func leave() -> void:
 	if not active:
 		return
+	_invite_wait = 0.0
+	if via_invite:
+		invite.stop()
+	via_invite = false
+	invite_code = ""
 	_stop_beacon()
 	_close_upnp()
 	multiplayer.multiplayer_peer.close()
@@ -117,6 +200,7 @@ func leave() -> void:
 	is_host = false
 	in_match = false
 	players = {}
+	hub_ids.clear()
 	public_address = ""
 	lobby_changed.emit()
 
@@ -127,7 +211,7 @@ func set_hero(hero_id: String) -> void:
 		return
 	if is_host:
 		_set_player_hero(1, hero_id)
-	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+	elif _client_connected():
 		_request_hero.rpc_id(1, hero_id)
 	# still connecting: the hero goes with _hello
 
@@ -139,6 +223,12 @@ func switch_team() -> void:
 		_try_switch(1)
 	else:
 		_request_switch.rpc_id(1)
+
+
+## Client: the link to the host is up (an invite join has no peer until the code is found).
+func _client_connected() -> bool:
+	var peer := multiplayer.multiplayer_peer
+	return not peer is OfflineMultiplayerPeer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
 func humans_on(team: String) -> int:
@@ -174,6 +264,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	var who: String = players[id].name
 	players.erase(id)
+	hub_ids.erase(id)
 	if in_match:
 		var scene := get_tree().current_scene
 		if scene.get("net") and scene.net:
@@ -185,10 +276,15 @@ func _on_peer_disconnected(id: int) -> void:
 func _on_connected() -> void:
 	_set_status("Connected. Waiting for the host…")
 	_hello.rpc_id(1, PROTOCOL, my_name, my_hero)
+	_sent_hub_id = "-"
+	send_hub_id()
 
 
 func _on_connection_failed() -> void:
-	_set_status("Could not connect. Check the address, and that the host's port %d (UDP) is open." % port)
+	if via_invite:
+		_set_status("Could not connect to the host. Try again, or play over LAN or by IP.")
+	else:
+		_set_status("Could not connect. Check the address, and that the host's port %d (UDP) is open." % port)
 	leave()
 
 
@@ -219,6 +315,30 @@ func _hello(protocol: int, p_name: String, hero: String) -> void:
 	if in_match:
 		var scene := get_tree().current_scene
 		scene.net.host_late_join(id)
+
+
+## Client: tells the host this player's hub id (again if they link while connected).
+func send_hub_id() -> void:
+	if active and not is_host and _client_connected() and _sent_hub_id != Hub.linked_id():
+		_sent_hub_id = Hub.linked_id()
+		_hub_hello.rpc_id(1, _sent_hub_id)
+
+
+## A joining player's public web hub id, so the host's match report credits their
+## career. Sent right after _hello (same channel, so it arrives after their slot exists).
+@rpc("any_peer", "call_remote", "reliable")
+func _hub_hello(hub_id: String) -> void:
+	if not is_host:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if hub_id.length() > 64 or not _HUB_ID_RE.search(hub_id):
+		hub_id = ""
+	hub_ids[id] = hub_id
+	var scene := get_tree().current_scene
+	if scene and scene.get("net") and scene.net:
+		for c in scene.combatants:
+			if scene.net.peer_of(c) == id:
+				c.hub_id = hub_id
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -332,6 +452,13 @@ func listen_for_lan(on: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if _invite_wait > 0.0:
+		if players.has(my_id()):
+			_invite_wait = 0.0
+		else:
+			_invite_wait -= delta
+			if _invite_wait <= 0.0:
+				_on_invite_failed("Could not connect to the host. Try again, or play over LAN or by IP.")
 	if _beacon and is_host:
 		_beacon_t -= delta
 		if _beacon_t <= 0.0:

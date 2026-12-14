@@ -2,11 +2,30 @@
 
 A full-stack Base44 app: [TanStack Start](https://tanstack.com/start) (React 19, plain JavaScript) with file-based routes, server functions and server routes, server-rendered and hosted by Base44.
 
-## What is in the starter
+## What is in the app
+
+The PrismStrike web hub. Matches run in the Godot PC client (`godot/`); the hub holds accounts,
+careers, leaderboards, per-hero stats and the download links, and the game reports every match to it.
+
+Releases: publish a GitHub release (or push a `v*` tag) and the Godot workflow builds that tag and attaches
+`PrismStrike-{windows,macos,linux}.zip` to it in about 15 minutes; the Download page picks them up on its own.
 
 | Route | File |
 | --- | --- |
-| `/` | `src/routes/index.jsx` — a placeholder home page, replaced by the app's own |
+| `/` | `src/routes/_site/index.jsx` — game-style title screen: play/download, heroes, modes and maps, top players, latest matches |
+| `/download` | `src/routes/_site/download.jsx` — detects the visitor's OS; Windows, macOS and Linux zips from the newest GitHub release that has them, with install steps, troubleshooting and updating |
+| `/guide` | `src/routes/_site/guide.jsx` — how to play: controls, first match, linking, invite codes, LAN/IP, career |
+| `/leaderboards` | `src/routes/_site/leaderboards.jsx` |
+| `/heroes` | `src/routes/_site/heroes.jsx` — per-hero pick share, win rate and averages (balance) |
+| `/players/$id`, `/matches/$matchId` | public career and scoreboard pages |
+| `/profile` | `src/routes/_authed/profile.jsx` — my career, display name, linked PCs |
+| `/link` | `src/routes/_authed/link.jsx` — approve the code the game shows |
+| `/match` | `src/routes/match.jsx` — the old Three.js browser prototype, kept as unranked practice |
+| `/api/public-routes/game/*` | the game's API: link a PC, report a match (see `godot/docs/hub-api.md`) |
+
+Data: `PlayerProfile`, `GameMatch`, `MatchPlayer` and `GameLink` in `base44/entities/`. Only server
+code writes them (`src/lib/hub.server.js`, `src/lib/server-fns.js`). Test the server logic with
+`npm run test:hub`.
 
 ## Run locally
 

@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "name": "InviteGuest",
+  "description": "A player joining an InviteRoom, with the WebRTC connection messages swapped with the host (mailboxes stored as JSON text). Server code only; the secret is stored as a SHA-256 hash.",
+  "properties": {
+    "room_id": {
+      "type": "string"
+    },
+    "peer_id": {
+      "type": "number",
+      "description": "Multiplayer peer id the guest's game picked"
+    },
+    "name": {
+      "type": "string"
+    },
+    "secret_hash": {
+      "type": "string"
+    },
+    "to_host": {
+      "type": "string",
+      "description": "JSON array of messages from the guest to the host"
+    },
+    "to_guest": {
+      "type": "string",
+      "description": "JSON array of messages from the host to the guest"
+    }
+  },
+  "required": [
+    "room_id",
+    "peer_id",
+    "secret_hash"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

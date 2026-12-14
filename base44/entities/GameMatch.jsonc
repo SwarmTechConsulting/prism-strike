@@ -1,0 +1,97 @@
+{
+  "type": "object",
+  "name": "GameMatch",
+  "description": "One finished match reported by the host's game client (schema prismstrike.match/1).",
+  "properties": {
+    "match_id": {
+      "type": "string",
+      "description": "Client-made uuid, unique; dedupe key"
+    },
+    "schema": {
+      "type": "string"
+    },
+    "game_version": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "description": "tdm, elim, control or a newer mode id"
+    },
+    "map": {
+      "type": "string"
+    },
+    "online": {
+      "type": "boolean"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "duration_s": {
+      "type": "number"
+    },
+    "winner": {
+      "type": "string",
+      "enum": [
+        "blue",
+        "red",
+        "draw"
+      ],
+      "enumColors": [
+        "blue",
+        "red",
+        "gray"
+      ]
+    },
+    "score_blue": {
+      "type": "number"
+    },
+    "score_red": {
+      "type": "number"
+    },
+    "reporter_player_id": {
+      "type": "string",
+      "description": "PlayerProfile id of the host who sent it"
+    },
+    "human_count": {
+      "type": "number"
+    },
+    "players": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Scoreboard lines: name, team, hero, bot, player_id, kills, deaths, damage, healing, mvp"
+    }
+  },
+  "required": [
+    "match_id",
+    "mode",
+    "winner"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

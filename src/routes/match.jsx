@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import MatchScreen from "@/components/game/MatchScreen";
 
-export const Route = createFileRoute("/_authed/match")({
+export const Route = createFileRoute("/match")({
   ssr: false,
   validateSearch: (search) => ({
     mode: search.mode,
