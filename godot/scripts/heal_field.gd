@@ -11,10 +11,12 @@ var team := "blue"
 var life := LIFE
 var _mat: StandardMaterial3D
 var puppet := false  # online client copy: the host does the healing
+var owner_c: Combatant  # the Aegis who placed it, credited with the healing
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3) -> void:
 	game = p_game
+	owner_c = p_owner
 	team = p_owner.team
 	position = at + Vector3(0, 0.06, 0)
 	var disc := MeshInstance3D.new()
@@ -41,6 +43,6 @@ func _physics_process(delta: float) -> void:
 	_mat.albedo_color.a = 0.25 * maxf(0.0, life / LIFE)
 	for c in game.combatants:
 		if not puppet and c.alive and c.team == team and c.global_position.distance_to(global_position) <= RADIUS:
-			c.heal(HEAL_PER_SECOND * delta)
+			c.heal(HEAL_PER_SECOND * delta, owner_c)
 	if life <= 0.0:
 		queue_free()

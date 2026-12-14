@@ -17,6 +17,12 @@ HeroDB="*res://scripts/hero_db.gd"
 Audio="*res://scripts/audio.gd"
 Settings="*res://scripts/settings.gd"
 Net="*res://scripts/net/net.gd"
+Telemetry="*res://scripts/telemetry/telemetry.gd"
+
+[debug]
+
+file_logging/enable_file_logging=true
+settings/gdscript/always_track_call_stacks=true
 
 [display]
 

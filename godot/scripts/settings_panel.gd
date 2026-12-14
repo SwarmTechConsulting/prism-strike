@@ -145,6 +145,9 @@ func _build_gameplay(page: VBoxContainer) -> void:
 	_section(page, "HUD")
 	_toggle(page, "Damage numbers", "damage_numbers")
 	_choice(page, "Crosshair colour", "crosshair_color", Settings.CROSSHAIR_COLORS.keys(), Settings.CROSSHAIR_COLORS.keys())
+	_section(page, "PRIVACY")
+	_toggle(page, "Share crash reports and match stats", "telemetry")
+	UiKit.label(page, "Sends crash and error reports, plus anonymous per-hero match stats (hero, kills, damage, healing, win or loss) that we use to balance heroes. No names, chat or account details. Turn it off and nothing is sent.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 # ------------------------------------------------------------------ rows
