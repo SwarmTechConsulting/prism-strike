@@ -98,10 +98,8 @@ export default function MatchResults({ results, saved, onPlayAgain, onLobby }) {
         </div>
 
         <p className="mt-4 text-center text-[11px] text-muted-foreground">
-          {saved === "saving" && "Saving to your career…"}
-          {saved === "error" && "Career save failed, but the match is over."}
-          {typeof saved === "string" && saved.startsWith("saved:") &&
-            `Career updated · +${saved.split(":")[1]} XP`}
+          {saved === "practice" &&
+            "Browser practice matches don't count toward your career. Careers, leaderboards and hero stats come from the PC game."}
         </p>
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">

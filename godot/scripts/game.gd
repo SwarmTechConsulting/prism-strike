@@ -73,6 +73,8 @@ static var _cli_net_done := false  # --host / --join only apply to the first lau
 
 func _ready() -> void:
 	randomize()
+	match_reported.connect(Hub.submit_match)
+	Hub.changed.connect(_on_hub_changed)
 	var want_map: String = Settings.map_id
 	var want_mode: String = Settings.mode_id
 	for arg in OS.get_cmdline_user_args():
@@ -161,7 +163,7 @@ func _ready() -> void:
 		return
 	if _autotest:
 		menu.visible = false
-		start_match("")
+		start_match(_start_hero)  # --hero=<id> adds an autopilot player, else all bots
 	elif _start_hero != "" or Settings.next_hero != "":
 		var h := _start_hero if _start_hero != "" else Settings.next_hero
 		Settings.next_hero = ""
@@ -200,6 +202,13 @@ func _apply_net_args() -> void:
 		elif arg.begins_with("--join="):
 			var target := arg.get_slice("=", 1)
 			Net.join_game(target.get_slice(":", 0), int(target.get_slice(":", 1)) if ":" in target else Net.DEFAULT_PORT)
+
+
+## The player linked or unlinked the web hub: the match report should carry it.
+func _on_hub_changed() -> void:
+	if player:
+		player.hub_id = Hub.linked_id()
+	Net.send_hub_id()
 
 
 func _on_hero_chosen(hero_id: String) -> void:
@@ -319,6 +328,7 @@ func start_match(hero_id: String) -> void:
 	if hero_id != "":
 		player = Player.new()
 		player.setup(self, hero_id, "blue", "You")
+		player.hub_id = Hub.linked_id()
 		_add_combatant(player)
 	for h in blue_bots:
 		_add_bot(h, "blue")
@@ -905,6 +915,10 @@ func _report_and_quit() -> void:
 	if net:
 		ok = _report_net() and ok
 		await get_tree().create_timer(1.0).timeout  # let the last reliable messages reach the other side
+	if Hub.state == "linked" and authority:  # the host or solo player uploads; clients do not
+		await Hub.wait_for_uploads()
+		print("AUTOTEST HUB linked_as=%s upload=%s" % [Hub.linked_id(), Hub.last_upload])
+		ok = ok and Hub.last_upload == "ok"
 	await Telemetry.wait_for_sends()
 	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
 	Sfx.clear()
@@ -1054,6 +1068,8 @@ func _spawn_slot(slot: Dictionary) -> Combatant:
 		np.setup_puppet(self, slot.hero, slot.team, slot.name, peer, authority)
 		c = np
 	c.net_id = int(slot.id)
+	if peer != 0:  # humans: the host credits their web hub careers in the match report
+		c.hub_id = Hub.linked_id() if peer == Net.my_id() else str(Net.hub_ids.get(peer, ""))
 	_add_combatant(c)
 	net.by_id[c.net_id] = c
 	var at: Vector3 = slot.get("pos", spawn_point(c.team))

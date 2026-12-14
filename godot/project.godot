@@ -18,6 +18,7 @@ Audio="*res://scripts/audio.gd"
 Settings="*res://scripts/settings.gd"
 Net="*res://scripts/net/net.gd"
 Telemetry="*res://scripts/telemetry/telemetry.gd"
+Hub="*res://scripts/hub/hub.gd"
 
 [debug]
 

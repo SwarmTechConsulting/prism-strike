@@ -1,0 +1,80 @@
+{
+  "type": "object",
+  "name": "GameLink",
+  "description": "Links one installed game client to a hub account (device code flow). Tokens are stored only as SHA-256 hashes.",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "Short code the player approves on the hub, e.g. ABCD-2345"
+    },
+    "poll_hash": {
+      "type": "string",
+      "description": "Hash of the secret the game polls with"
+    },
+    "token_hash": {
+      "type": "string",
+      "description": "Hash of the game token, set once claimed"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "approved",
+        "claimed",
+        "revoked"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "green",
+        "gray"
+      ]
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "player_id": {
+      "type": "string"
+    },
+    "device_name": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_used_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "code",
+    "status"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
