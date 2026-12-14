@@ -27,7 +27,8 @@ export function randomSecret(bytes = 32) {
 
 export function newLinkCode() {
   const raw = crypto.getRandomValues(new Uint8Array(8));
-  const chars = [...raw].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
+  // 32 symbols: the low 5 bits of each random byte pick one uniformly.
+  const chars = [...raw].map((b) => CODE_ALPHABET[b & 31]).join("");
   return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
