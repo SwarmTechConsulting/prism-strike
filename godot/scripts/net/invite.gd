@@ -110,6 +110,25 @@ func connected() -> bool:
 	return rtc != null and rtc.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
+## Host: drops guests whose WebRTC link has closed. A guest that quits closes its
+## data channels a moment before the peer reports the disconnect; anything sent to
+## it in that gap fails with "channel->isClosed()". Called before every broadcast.
+func prune_closed() -> void:
+	if rtc == null or role != "host":
+		return
+	for id in rtc.get_peers().keys():
+		var p: Dictionary = rtc.get_peer(id)
+		if not p.get("connected", false):
+			continue
+		var conn: WebRTCPeerConnection = p.get("connection")
+		var gone := conn == null or conn.get_connection_state() in [WebRTCPeerConnection.STATE_DISCONNECTED, WebRTCPeerConnection.STATE_FAILED, WebRTCPeerConnection.STATE_CLOSED]
+		for ch in p.get("channels", []):
+			if ch and (ch as WebRTCDataChannel).get_ready_state() in [WebRTCDataChannel.STATE_CLOSING, WebRTCDataChannel.STATE_CLOSED]:
+				gone = true
+		if gone:
+			rtc.remove_peer(id)
+
+
 func _process(delta: float) -> void:
 	if role == "" or _secret == "":
 		return

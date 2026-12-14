@@ -89,6 +89,8 @@ func position_at(c: Combatant, at_tick: int) -> Vector3:
 
 
 func _send_snapshot() -> void:
+	if Net.via_invite:
+		Net.invite.prune_closed()
 	var rows := []
 	for c in game.combatants:
 		rows.append([c.net_id, c.global_position, c.rotation.y, c.hp, c.shield, c.alive, c.ult_charge,
@@ -312,6 +314,8 @@ func _end(blue: int, red: int, elapsed: float) -> void:
 # ------------------------------------------------------------------ effects
 ## Cosmetic events go to every client except `exclude` (the shooter, who drew it already).
 func fx(kind: String, args: Array, exclude := 0) -> void:
+	if Net.via_invite:
+		Net.invite.prune_closed()
 	for peer in multiplayer.get_peers():
 		if peer != exclude:
 			_fx.rpc_id(peer, kind, args)
