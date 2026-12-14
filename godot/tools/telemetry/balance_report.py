@@ -172,10 +172,30 @@ def summarise(rows, heroes):
             "ults_10": sum(int(r.get("ultimates", 0)) for r in rs) / minutes * 10,
             "hs_kill_pct": sum(int(r.get("headshot_kills", 0)) for r in rs) / max(1, kills),
             "mvp_rate": sum(1 for r in rs if r.get("mvp")) / n,
+            "split": damage_split(rs),
             "flag": flag,
         })
     out.sort(key=lambda s: (ROLE_ORDER.index(s["role"]) if s["role"] in ROLE_ORDER else 9, -s["win_rate"]))
     return out
+
+
+def damage_split(rs):
+    """Weapon / ability / ultimate share of damage, from damage_by (game 0.5+); "" for older logs."""
+    tot = {"weapon": 0.0, "ability": 0.0, "ultimate": 0.0}
+    for r in rs:
+        by = r.get("damage_by")
+        if isinstance(by, str):
+            try:
+                by = json.loads(by)
+            except ValueError:
+                by = None
+        if isinstance(by, dict):
+            for k in tot:
+                tot[k] += float(by.get(k, 0) or 0)
+    total = sum(tot.values())
+    if total <= 0:
+        return ""
+    return " / ".join(f"{tot[k] / total:.0%}" for k in ("weapon", "ability", "ultimate"))
 
 
 def r_role(rs, h):
@@ -197,11 +217,11 @@ def load_heroes():
 # ------------------------------------------------------------------ output
 def text_table(stats, meta):
     lines = [meta, ""]
-    lines.append(f"{'Hero':<10} {'Role':<8} {'Lines':>6} {'Win%':>6} {'95% CI':>13} {'K/D':>5} {'Dmg/10m':>8} {'Heal/10m':>8} {'Abil/min':>8}  Flag")
+    lines.append(f"{'Hero':<10} {'Role':<8} {'Lines':>6} {'Win%':>6} {'95% CI':>13} {'K/D':>5} {'Dmg/10m':>8} {'Heal/10m':>8} {'Abil/min':>8} {'Wpn/Abil/Ult dmg':>17}  Flag")
     for s in stats:
         lines.append(
             f"{s['name']:<10} {s['role']:<8} {s['lines']:>6} {s['win_rate']*100:>5.1f}% "
-            f"{s['win_lo']*100:>5.1f}-{s['win_hi']*100:<5.1f}% {s['kd']:>5.2f} {s['damage_10']:>8.0f} {s['healing_10']:>8.0f} {s['abilities_min']:>8.2f}  {s['flag']}"
+            f"{s['win_lo']*100:>5.1f}-{s['win_hi']*100:<5.1f}% {s['kd']:>5.2f} {s['damage_10']:>8.0f} {s['healing_10']:>8.0f} {s['abilities_min']:>8.2f} {s['split']:>17}  {s['flag']}"
         )
     return "\n".join(lines)
 
@@ -238,7 +258,8 @@ def html_report(stats, meta, n_matches, n_lines):
         ("deaths_10", "Deaths/10m", "{:.1f}"), ("damage_10", "Damage/10m", "{:,.0f}"),
         ("healing_10", "Healing/10m", "{:,.0f}"), ("taken_10", "Taken/10m", "{:,.0f}"),
         ("abilities_min", "Abilities/min", "{:.2f}"), ("ults_10", "Ults/10m", "{:.2f}"),
-        ("hs_kill_pct", "Headshot kills", "{:.0%}"), ("mvp_rate", "MVP", "{:.0%}"), ("flag", "Flag", "{}"),
+        ("hs_kill_pct", "Headshot kills", "{:.0%}"), ("mvp_rate", "MVP", "{:.0%}"),
+        ("split", "Damage: weapon / ability / ult", "{}"), ("flag", "Flag", "{}"),
     ]
     head = "".join(f"<th>{c[1]}</th>" for c in cols)
     body = []

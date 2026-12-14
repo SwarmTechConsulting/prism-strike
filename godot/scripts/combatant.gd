@@ -68,6 +68,7 @@ var damage_dealt := 0.0
 # match stats for the match report (scripts/match_report.gd); counted on the host only
 var damage_taken := 0.0
 var healing_done := 0.0  # hero healing given to allies or self, not health packs
+var damage_by := {"weapon": 0.0, "ability": 0.0, "ultimate": 0.0}  # damage dealt, split by source
 var abilities_used := 0
 var ultimates_used := 0
 var headshot_kills := 0
@@ -407,7 +408,7 @@ func resolve_shot(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float
 			var dmg := base_damage * _falloff(origin.distance_to(end), weapon_range)
 			if head:
 				dmg *= HEADSHOT_MULT
-			victim.take_damage(dmg, self, head)
+			victim.take_damage(dmg, self, head, "weapon")
 		if i == 0 or pellets <= 3:
 			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color, exclude_peer)
 
@@ -459,7 +460,7 @@ func use_ability() -> bool:
 			for e in game.enemies_of(self):
 				var off: Vector3 = e.global_position - global_position
 				if off.length() < 7.0 and game.has_line_of_sight(global_position + Vector3.UP, e.global_position + Vector3.UP):
-					e.take_damage(45.0, self, false)
+					e.take_damage(45.0, self, false, "ability")
 					off.y = 0
 					e.add_impulse(off.normalized() * 14.0 + Vector3(0, 5.0, 0))
 			game.spawn_ring(global_position, color, 9.0)
@@ -537,11 +538,12 @@ func _dash_contacts() -> void:
 			continue
 		if e.global_position.distance_to(global_position) < 2.3:
 			dash_hits.append(e)
-			e.take_damage(45.0, self, false)
+			e.take_damage(45.0, self, false, "ability")
 
 
 # ------------------------------------------------------------------ health
-func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
+## `source` is weapon, ability or ultimate, for the match report's damage split.
+func take_damage(amount: float, attacker: Combatant, head: bool, source := "weapon") -> void:
 	if not game.authority:
 		return  # online clients only show damage; the host decides it
 	if not alive or spawn_guard_t > 0.0:
@@ -557,6 +559,7 @@ func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 	damage_taken += dealt
 	if attacker:
 		attacker.damage_dealt += dealt
+		attacker.damage_by[source] = attacker.damage_by.get(source, 0.0) + dealt
 		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
 	var lethal := hp <= 0.0
 	if model and not lethal:

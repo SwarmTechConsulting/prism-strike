@@ -11,6 +11,7 @@ var radius := 4.5
 var homing := false
 var gravity := 0.0
 var life := 6.0
+var source := "ability"  # Seeker Orb is an ability, meteors are an ultimate
 var puppet := false  # online client copy: flies, but the host decides where it bursts
 
 
@@ -77,5 +78,5 @@ func _physics_process(delta: float) -> void:
 
 
 func _burst(at: Vector3) -> void:
-	game.explode(at, radius, damage, owner_c)
+	game.explode(at, radius, damage, owner_c, 0.0, source)
 	queue_free()

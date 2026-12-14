@@ -94,4 +94,4 @@ func _physics_process(delta: float) -> void:
 		var aim := best.global_position + Vector3(0, 1.1, 0)
 		game.spawn_tracer(global_position, aim, Color(owner_c.hero.get("glow", "#ffffff")))
 		game.play_sfx("drone", global_position)
-		best.take_damage(damage, owner_c, false)
+		best.take_damage(damage, owner_c, false, "ultimate" if fixed else "ability")
