@@ -59,6 +59,8 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	if arm_t > 0.0:
+		if arm_t - delta <= 0.0:
+			game.play_sfx("countdown", global_position, -14.0)
 		return
 	for e in game.enemies_of(owner_c):
 		if e.global_position.distance_to(global_position) < TRIGGER:

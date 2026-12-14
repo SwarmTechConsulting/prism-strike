@@ -29,6 +29,8 @@ func setup(p_game: Node, p_owner: Combatant, at: Vector3) -> void:
 	_mat.albedo_color = Color(0.13, 0.83, 0.66, 0.25)
 	disc.material_override = _mat
 	add_child(disc)
+	if game.fx_enabled:
+		Vfx.motes(self, Vector3.ZERO, Color("22d3a8"), RADIUS * 0.85, 60, LIFE - 0.4)
 
 
 func _physics_process(delta: float) -> void:

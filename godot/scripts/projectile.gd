@@ -35,6 +35,8 @@ func setup(p_game: Node, p_owner: Combatant, at: Vector3, p_vel: Vector3, p_dama
 	m.emission_energy_multiplier = 4.0
 	mesh.material_override = m
 	add_child(mesh)
+	if game.fx_enabled:
+		Vfx.projectile_trail(self, c, size)
 
 
 func _physics_process(delta: float) -> void:

@@ -64,6 +64,15 @@ var crouching := false
 var kills := 0
 var deaths := 0
 var damage_dealt := 0.0
+var last_hit_head := false  # was the most recent hit taken a headshot (for the kill feed)
+
+var _step_t := 0.0
+var _was_on_floor := true
+var _fall_speed := 0.0
+var _life_id := 0  # bumps on every death and respawn, so stale death timers do nothing
+
+const ABILITY_SOUND := {"dash": "dash", "drone": "drone_deploy", "slam": "slam", "orb": "orb_launch", "healField": "heal_field", "mine": "mine_place"}
+const ULT_SOUND := {"overdrive": "ult_overdrive", "beam": "ult_beam", "aura": "ult_aura", "barrage": "ult_barrage", "turret": "ult_turret", "teamHeal": "ult_team_heal"}
 
 var visual: Node3D
 var model: HeroModel  # real hero model, when art/heroes/<id>.glb exists
@@ -203,6 +212,7 @@ func tick_timers(delta: float) -> void:
 		if reload_t <= 0.0:
 			reload_t = 0.0
 			ammo = int(weapon.get("ammo", 6))
+			game.play_sfx("reload_end", global_position + Vector3(0, 1.2, 0), -6.0)
 
 
 # ------------------------------------------------------------------ movement
@@ -227,6 +237,7 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 			slide_t = SLIDE_TIME
 			velocity.x *= SLIDE_BOOST
 			velocity.z *= SLIDE_BOOST
+			game.play_sfx("slide", global_position, -8.0)
 		crouching = want_crouch
 		if not want_crouch:
 			slide_t = 0.0
@@ -256,6 +267,7 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 
 	if not on_floor:
 		velocity.y -= GRAVITY * delta
+		_fall_speed = maxf(_fall_speed, -velocity.y)
 		_try_mantle(wish)
 
 	if jump_buffer_t > 0.0 and coyote_t > 0.0:
@@ -263,10 +275,30 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 		jump_buffer_t = 0.0
 		coyote_t = 0.0
 		slide_t = 0.0
+		game.play_sfx("jump", global_position, -8.0)
 
 	move_and_slide()
+	var flat_speed := Vector2(velocity.x, velocity.z).length()
 	if model:
-		model.play_for_speed(Vector2(velocity.x, velocity.z).length())
+		model.play_for_speed(flat_speed, delta)
+	_footsteps(flat_speed, delta)
+
+
+## Footstep, landing and slide sounds. Bots make them too, so you can hear flanks.
+func _footsteps(flat_speed: float, delta: float) -> void:
+	var on_floor := is_on_floor()
+	if on_floor and not _was_on_floor and _fall_speed > 6.0:
+		game.play_sfx("land", global_position, -4.0 if _fall_speed > 12.0 else -9.0)
+	if on_floor:
+		_fall_speed = 0.0
+	_was_on_floor = on_floor
+	if not on_floor or flat_speed < 1.5 or slide_t > 0.0 or (crouching and slide_t <= 0.0):
+		_step_t = minf(_step_t, 0.1)
+		return
+	_step_t -= delta * flat_speed / 6.0
+	if _step_t <= 0.0:
+		_step_t = 0.42
+		game.play_sfx("footstep", global_position, -12.0 if not is_player else -16.0)
 
 
 func _try_mantle(wish: Vector3) -> void:
@@ -293,6 +325,7 @@ func start_reload() -> void:
 	if reload_t > 0.0 or ammo >= int(weapon.get("ammo", 6)):
 		return
 	reload_t = float(weapon.get("reload", 1.5))
+	game.play_sfx("reload_start", global_position + Vector3(0, 1.2, 0), -6.0)
 
 
 func fire() -> void:
@@ -318,6 +351,8 @@ func fire() -> void:
 		if not hit.is_empty():
 			end = hit.position
 			var c = hit.collider
+			if not (c is Combatant) and (i == 0 or pellets <= 3 or i % 2 == 0):
+				game.impact_fx(end, hit.normal, tracer_color)
 			if c is Combatant and c.alive and c.team != team:
 				var dist := origin.distance_to(end)
 				var dmg := base_damage * _falloff(dist, weapon_range)
@@ -328,7 +363,10 @@ func fire() -> void:
 		if i == 0 or pellets <= 3:
 			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color)
 
-	game.play_sfx(weapon.get("type", "auto"), origin)
+	game.play_sfx(weapon.get("type", "auto"), origin, 0.0, true)
+	game.muzzle_fx(self, origin + dir * 0.7 - Vector3(0, 0.15, 0), dir, tracer_color)
+	if model:
+		model.on_fired()
 	on_fired()
 	ammo -= 1
 	fire_cd = float(weapon.get("cooldown", 0.5))
@@ -363,6 +401,7 @@ func use_ability() -> bool:
 			dash_dir = flat_forward()
 			dash_hits.clear()
 			game.spawn_ring(global_position, color, 4.0)
+			game.trail_fx(self, color, DASH_TIME + 0.15)
 		"drone":  # Prism: Wisp Drone
 			game.spawn_drone(self, flat_forward())
 			game.spawn_ring(global_position, color, 4.0)
@@ -374,6 +413,7 @@ func use_ability() -> bool:
 					off.y = 0
 					e.velocity += off.normalized() * 14.0 + Vector3(0, 5.0, 0)
 			game.spawn_ring(global_position, color, 9.0)
+			game.burst_fx(global_position + Vector3(0, 0.3, 0), color, 6.0)
 		"orb":  # Cinder: Seeker Orb, slow homing burst for 55
 			game.spawn_projectile(self, aim_origin() + aim_direction(), aim_direction() * 30.0, 55.0, 4.5, true, 0.0)
 		"healField":  # Aegis: Bloom Field, 12 per second for 5 s in 9 m
@@ -383,7 +423,7 @@ func use_ability() -> bool:
 		_:
 			return false
 	ability_cd = float(hero.get("ability", {}).get("cooldown", 10))
-	game.play_sfx("ability", global_position)
+	game.play_sfx(ABILITY_SOUND.get(hero.get("ability", {}).get("kind", ""), "ability"), global_position)
 	return true
 
 
@@ -396,11 +436,14 @@ func use_ultimate() -> bool:
 			game.area_damage(global_position, 9.0, 60.0, self)
 			buff_t = 8.0
 			game.spawn_ring(global_position, color, 15.0)
+			game.burst_fx(global_position + Vector3(0, 0.5, 0), color, 9.0)
+			game.trail_fx(self, color, 8.0)
 		"beam":  # Prism: Starfall Lance
 			game.cast_beam(self, aim_origin(), aim_direction(), 220.0)
 		"aura":  # Nova: Iron Hurricane, 35 every half second for 5 s
 			aura_t = 5.0
 			_aura_tick = 0.0
+			game.aura_fx(self, color, 5.0)
 		"barrage":  # Cinder: Meteor Chorus, ten meteors for 70 each
 			game.spawn_barrage(self, ult_aim_point(), 10, 70.0)
 		"turret":  # Gearwork: Cogstorm Turret, plus 40 shield to nearby allies
@@ -414,11 +457,13 @@ func use_ultimate() -> bool:
 				a.heal(160.0)
 				a.shield = maxf(a.shield, 60.0)
 				game.spawn_ring(a.global_position, Color("22d3a8"), 4.0)
+				game.heal_fx(a, Color("22d3a8"))
 		_:
 			return false
 	ult_charge = 0.0
 	game.ultimates_used += 1
-	game.play_sfx("ultimate", global_position)
+	game.play_sfx(ULT_SOUND.get(hero.get("ultimate", {}).get("kind", ""), "ultimate"), global_position, 2.0)
+	game.on_ultimate(self)
 	return true
 
 
@@ -447,6 +492,7 @@ func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 		return
 	if attacker:
 		last_attacker_pos = attacker.global_position
+	last_hit_head = head
 	var absorbed := minf(shield, amount)
 	shield -= absorbed
 	var to_hp := amount - absorbed
@@ -456,6 +502,8 @@ func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 		attacker.damage_dealt += dealt
 		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
 	var lethal := hp <= 0.0
+	if model and not lethal:
+		model.on_hit(dealt >= 30.0 or head)
 	game.on_hit(attacker, self, dealt, head, lethal)
 	if lethal:
 		die(attacker)
@@ -467,10 +515,35 @@ func die(killer: Combatant) -> void:
 	deaths += 1
 	respawn_t = RESPAWN_TIME
 	dash_t = 0.0
+	aura_t = 0.0
+	buff_t = 0.0
 	velocity = Vector3.ZERO
-	visible = false
 	_shape.set_deferred("disabled", true)
+	_life_id += 1
+	_death_visuals(_life_id)
 	died.emit(self, killer)
+
+
+## Plays the death clip, then fades the body into prism shards. Bodies without a
+## death clip shatter at once.
+func _death_visuals(life: int) -> void:
+	var color := Color(hero.get("glow", "#ffffff"))
+	game.play_sfx("death", global_position + Vector3(0, 1, 0))
+	if model == null or not game.fx_enabled:
+		visible = false
+		game.death_fx(global_position, color)
+		return
+	model.play_death()
+	await get_tree().create_timer(1.1, false).timeout
+	if life != _life_id or not is_inside_tree():
+		return
+	var tw := create_tween()
+	tw.tween_method(model.set_dissolve, 0.0, 1.0, 0.35)
+	await tw.finished
+	if life != _life_id:
+		return
+	game.death_fx(global_position, color)
+	visible = false
 
 
 func respawn(at: Vector3, facing: Vector3) -> void:
@@ -489,7 +562,18 @@ func respawn(at: Vector3, facing: Vector3) -> void:
 	visible = true
 	spawn_guard_t = 1.5
 	_shape.set_deferred("disabled", false)
+	_life_id += 1
+	_was_on_floor = true
+	_fall_speed = 0.0
+	if model:
+		model.reset_alive()
+		model.flash(Color(hero.get("glow", "#ffffff")), 0.8, 0.6)
+	game.spawn_fx(at, Color(Arena.TEAM_GLOW[team]))
+	if is_player and game.state == "playing":
+		Audio.sfx2d("respawn", -4.0)
 
 
 func heal(amount: float) -> void:
+	if amount >= 20.0 and hp < max_hp and model:
+		model.flash(Color("22d3a8"), 0.45, 0.4)
 	hp = minf(max_hp, hp + amount)
