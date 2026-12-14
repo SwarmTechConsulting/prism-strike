@@ -8,6 +8,7 @@
 # drop-out, and host and client agree on the final score.
 #
 #   godot/tools/net_test.sh [seconds]      (GODOT=/path/to/godot to override)
+#   HOST_ARGS="--map=neon_vault --mode=payload" godot/tools/net_test.sh   (the host picks; clients follow the lobby)
 set -u
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
@@ -15,7 +16,7 @@ MATCH_SECONDS="${1:-60}"
 PORT="${PORT:-$((20000 + RANDOM % 20000))}"
 OUT="$(mktemp -d)"
 
-"$GODOT" --headless --path . -- --autotest --seconds="$MATCH_SECONDS" --host="$PORT" --wait-players=1 --name=Host >"$OUT/host.log" 2>&1 &
+"$GODOT" --headless --path . -- --autotest --seconds="$MATCH_SECONDS" --host="$PORT" --wait-players=1 --name=Host ${HOST_ARGS:-} >"$OUT/host.log" 2>&1 &
 HOST_PID=$!
 sleep 2
 "$GODOT" --headless --path . -- --autotest --seconds="$MATCH_SECONDS" --join="127.0.0.1:$PORT" --name=Client >"$OUT/client.log" 2>&1 &

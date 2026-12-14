@@ -41,3 +41,20 @@ export const MODES = [
 ];
 
 export const getMode = (id) => MODES.find((m) => m.id === id) || MODES[0];
+// Modes only the Godot client plays so far. The web prototype does not list them;
+// godot/tools/export-hero-data.mjs writes MODES and GODOT_MODES to godot/data/modes.json.
+export const GODOT_MODES = [
+  {
+    id: "payload",
+    name: "Prism Escort",
+    tagline: "Push the core home",
+    icon: "truck",
+    accent: "#ffd166",
+    duration: 300,
+    target: 100,
+    respawns: true,
+    description:
+      "One prism core starts in the middle. Stand next to it to push it towards the enemy gate. Deliver it to win, or have it deeper in enemy ground when the clock runs out.",
+    rules: ["5 second respawns", "More pushers move it faster", "A contested core stops"],
+  },
+];

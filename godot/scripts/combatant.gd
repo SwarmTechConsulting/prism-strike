@@ -166,7 +166,7 @@ func _build_body() -> void:
 	ring.mesh = tm
 	ring.position.y = 0.05
 	var rmat := StandardMaterial3D.new()
-	var tc: Color = Arena.TEAM_GLOW[team]
+	var tc: Color = MapBase.TEAM_GLOW[team]
 	rmat.albedo_color = tc
 	rmat.emission_enabled = true
 	rmat.emission = tc
@@ -629,7 +629,7 @@ func respawn(at: Vector3, facing: Vector3) -> void:
 	if model:
 		model.reset_alive()
 		model.flash(Color(hero.get("glow", "#ffffff")), 0.8, 0.6)
-	game.spawn_fx(at, Color(Arena.TEAM_GLOW[team]))
+	game.spawn_fx(at, Color(MapBase.TEAM_GLOW[team]))
 	if is_player and game.state == "playing":
 		Audio.sfx2d("respawn", -4.0)
 	if game.net and game.authority:

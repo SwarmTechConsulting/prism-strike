@@ -1,11 +1,12 @@
 extends Node3D
-## Match: one player (blue) with two bot allies against three red bots,
-## Respawn Clash rules from data/modes.json. Also runs headless as an all-bot
-## smoke test:  godot --headless --path godot -- --autotest --seconds=90
+## Match: one player (blue) with two bot allies against three red bots, on the
+## map and mode picked in the menu (scripts/maps/, scripts/modes/, data/modes.json).
+## Also runs headless as an all-bot smoke test:
+##   godot --headless --path godot -- --autotest --seconds=90 [--map=neon_vault] [--mode=payload]
 ##
 ## Flow: menu (title, hero select, settings over a slow fly-by of the arena) ->
 ## countdown -> playing (Esc pauses) -> ended (results screen).
-## Screenshot flags: --screenshot=out.png with --screen=title|select|settings|pause|results,
+## Screenshot flags: --screenshot=out.png with --screen=title|match|select|settings|pause|results,
 ## --hero=<id> for an in-match shot, or --view=x,y,z,tx,ty,tz for a fixed map camera.
 ##
 ## Online (scripts/net/): one player hosts and this node runs the real match on
@@ -23,6 +24,9 @@ const HEALTH_PACK_RESPAWN := 15.0
 
 var state := "menu"  # menu | countdown | playing | ended
 var mode: Dictionary
+var map_id := Maps.DEFAULT
+var map: MapBase
+var rules: ModeRules  # scoring and win rules for this match's mode
 var combatants: Array[Combatant] = []
 var player: Player
 var score := {"blue": 0, "red": 0}
@@ -53,6 +57,7 @@ var _screenshot_path := ""
 var _start_hero := ""
 var _view := PackedFloat64Array()  # --view=x,y,z,tx,ty,tz: fixed camera for map screenshots
 var _screen := ""  # --screen=title|select|settings|pause|results for UI screenshots
+var _shot_at := -1.0  # --shot-at=S: take the screenshot S seconds into the match (with --autotest and --view for objective shots)
 var _shot_wait := 0.0
 var _spectator: Camera3D
 var _name_idx := 0
@@ -62,6 +67,7 @@ var _net_time := 0.0
 var _wait_players := 0  # --wait-players=N: a headless host starts once N players have joined
 var _quitting := false
 var _net_node: NetMatch
+var _map_root: Node3D
 static var _cli_net_done := false  # --host / --join only apply to the first launch, not to scene reloads
 
 
@@ -69,7 +75,8 @@ func _ready() -> void:
 	randomize()
 	match_reported.connect(Hub.submit_match)
 	Hub.changed.connect(_on_hub_changed)
-	mode = HeroDB.get_mode("tdm")
+	var want_map: String = Settings.map_id
+	var want_mode: String = Settings.mode_id
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--autotest":
 			_autotest = true
@@ -87,25 +94,29 @@ func _ready() -> void:
 			_leave_after = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--wait-players="):
 			_wait_players = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--shot-at="):
+			_shot_at = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--map="):
+			want_map = arg.get_slice("=", 1)
+		elif arg.begins_with("--mode="):
+			want_mode = arg.get_slice("=", 1)
+	if not Maps.ids().has(want_map):
+		want_map = Maps.DEFAULT
+	mode = HeroDB.get_mode(want_mode)
+	# a pick from the command line stands for this run (not saved), so the menus and a hosted lobby use it
+	Settings.map_id = want_map
+	Settings.mode_id = mode.get("id", "tdm")
 
-	_build_environment()
-	nav_region = Arena.new().build(self)
-	_build_health_packs()
 	_spectator = Camera3D.new()
 	_spectator.fov = 70
 	add_child(_spectator)
-	_spectator.look_at_from_position(Vector3(44, 34, 64), Vector3(0, 0, 4), Vector3.UP)
 	_spectator.make_current()
+	load_map(want_map)
 	if _view.size() == 6:
 		_spectator.look_at_from_position(Vector3(_view[0], _view[1], _view[2]), Vector3(_view[3], _view[4], _view[5]), Vector3.UP)
-
-	for n in get_children():
-		if n is WorldEnvironment:
-			_env = n.environment
-		elif n is DirectionalLight3D and n.shadow_enabled and _sun == null:
-			_sun = n
-	_apply_graphics()
 	Settings.changed.connect(_apply_graphics)
+	Settings.changed.connect(_sync_menu_choice)
+	Net.lobby_changed.connect(_sync_menu_choice)
 
 	hud = Hud.new()
 	add_child(hud)
@@ -162,7 +173,7 @@ func _ready() -> void:
 		if Settings.next_screen != "":
 			menu.show_screen(Settings.next_screen)
 			Settings.next_screen = ""
-		elif _screen in ["select", "settings"]:
+		elif _screen in ["select", "settings", "match"]:
 			menu.show_screen(_screen)
 
 
@@ -224,12 +235,62 @@ func _leave_to_menu() -> void:
 
 
 # ------------------------------------------------------------------ setup
-func _build_environment() -> void:
-	Arena.build_environment(self)
+## Builds a map (environment, geometry, navmesh, health packs), replacing the
+## current one. The menus call this to preview a map behind the front end.
+func load_map(id: String) -> void:
+	if _map_root:
+		remove_child(_map_root)
+		_map_root.free()
+	_health_packs.clear()
+	_env = null
+	_sun = null
+	map_id = id
+	_map_root = Node3D.new()
+	_map_root.name = "Map"
+	add_child(_map_root)
+	move_child(_map_root, 0)
+	map = Maps.create(id)
+	map.build_environment(_map_root)
+	nav_region = map.build(_map_root)
+	_build_health_packs()
+	for n in _map_root.get_children():
+		if n is WorldEnvironment:
+			_env = n.environment
+		elif n is DirectionalLight3D and n.shadow_enabled and _sun == null:
+			_sun = n
+	_spectator.look_at_from_position(map.overview[0], map.overview[1], Vector3.UP)
+	_apply_graphics()
+
+
+func set_mode(id: String) -> void:
+	mode = HeroDB.get_mode(id)
+
+
+## Menu: show the map (and use the mode) that the next match will be played on.
+## Online, that is the host's choice; offline, the player's.
+func _sync_menu_choice() -> void:
+	if state != "menu":
+		return
+	var want_map: String = Net.match_map if Net.active else Settings.map_id
+	var want_mode: String = Net.match_mode if Net.active else Settings.mode_id
+	if Maps.ids().has(want_map) and want_map != map_id:
+		load_map(want_map)
+	if HeroDB.modes.has(want_mode) and want_mode != mode.get("id", ""):
+		set_mode(want_mode)
+
+
+## Creates the rules node for the current mode (before combatants spawn).
+func _setup_rules() -> void:
+	if rules:
+		remove_child(rules)
+		rules.free()
+	rules = ModeRules.create(mode.get("id", "tdm"))
+	add_child(rules)
+	rules.setup(self, map, mode)
 
 
 func _build_health_packs() -> void:
-	for spot in Arena.HEALTH_SPOTS:
+	for spot in map.health_spots:
 		var area := Area3D.new()
 		area.collision_layer = 0
 		area.collision_mask = 2
@@ -253,7 +314,7 @@ func _build_health_packs() -> void:
 		area.add_child(mesh)
 		area.set_meta("ready", true)
 		area.body_entered.connect(_on_health_pack.bind(area, mesh))
-		add_child(area)
+		_map_root.add_child(area)
 		_health_packs.append(area)
 
 
@@ -261,6 +322,7 @@ func start_match(hero_id: String) -> void:
 	_player_hero = hero_id
 	_begin_report()
 	menu.visible = false
+	_setup_rules()
 	# Role lock: each team fields one fighter, one mage and one healer.
 	var blue_bots := _role_locked_roster(hero_id)
 	if hero_id != "":
@@ -277,6 +339,7 @@ func start_match(hero_id: String) -> void:
 		c.respawn(at, (Vector3(0, at.y, 0) - at).normalized())
 		c.spawn_guard_t = 0.0
 	time_left = float(mode.get("duration", 300))
+	rules.start()
 	if _autotest:
 		state = "playing"
 	else:
@@ -345,8 +408,9 @@ func _add_combatant(c: Combatant) -> void:
 
 
 func spawn_point(team: String) -> Vector3:
-	var base: Vector3 = Arena.SPAWNS[team]
-	return base + Vector3(randf_range(-8, 8), 0.1, randf_range(-3, 3))
+	var base: Vector3 = map.spawns[team]
+	var sp := map.spawn_spread
+	return base + Vector3(randf_range(-sp.x, sp.x), 0.1, randf_range(-sp.y, sp.y))
 
 
 # ------------------------------------------------------------------ loop
@@ -375,20 +439,21 @@ func _physics_process(delta: float) -> void:
 		time_left = maxf(0.0, time_left - delta)
 	for c in combatants:
 		if not c.alive:
-			c.respawn_t -= delta
-			if c.respawn_t <= 0.0:
-				var at := spawn_point(c.team)
-				c.respawn(at, (Vector3(0, at.y, 0) - at).normalized())
+			if rules.can_respawn(c):
+				c.respawn_t -= delta
+				if c.respawn_t <= 0.0:
+					var at := spawn_point(c.team)
+					c.respawn(at, (Vector3(0, at.y, 0) - at).normalized())
 		elif c.global_position.y < -20.0:
 			c.die(null)
+	rules.tick(delta)
+	if _screenshot_path != "" and _shot_at >= 0.0 and elapsed >= _shot_at:
+		_shot_at = -1.0
+		_take_screenshot()
+		return
+	_check_end()
 
-	var target := int(mode.get("target", 25))
-	if score.blue >= target or score.red >= target or (mode.get("duration", 0) > 0 and time_left <= 0.0):
-		_end_match()
-	elif _autotest and elapsed >= _autotest_seconds:
-		_end_match()
-
-	if _screenshot_path != "" and _screen == "" and elapsed > 4.0:
+	if _screenshot_path != "" and _screen == "" and _shot_at < 0.0 and elapsed > 4.0:
 		_take_screenshot()
 	elif _screenshot_path != "" and _screen == "action" and elapsed >= _autotest_seconds:
 		_take_screenshot()
@@ -398,6 +463,16 @@ func _physics_process(delta: float) -> void:
 		# the tree is paused now, so this timer must run while paused
 		get_tree().create_timer(1.0, true).timeout.connect(_take_screenshot)
 	elif _screenshot_path != "" and _screen == "results" and elapsed >= _autotest_seconds:
+		_end_match()
+
+
+## The one place the host (or an offline match) decides the match is over.
+func _check_end() -> void:
+	if state != "playing":
+		return
+	if rules.is_over():
+		_end_match()
+	elif _autotest and elapsed >= _autotest_seconds:
 		_end_match()
 
 
@@ -415,13 +490,13 @@ func _fly_by(delta: float) -> void:
 		return
 	_orbit_t += delta * 0.035
 	var a := _orbit_t + 0.9
-	var pos := Vector3(cos(a) * 58.0, 22.0 + sin(_orbit_t * 1.7) * 4.0, sin(a) * 58.0)
+	var pos := Vector3(cos(a) * map.fly_radius, map.fly_height + sin(_orbit_t * 1.7) * map.fly_height * 0.18, sin(a) * map.fly_radius)
 	_spectator.make_current()
-	_spectator.look_at_from_position(pos, Vector3(0, 2, 0), Vector3.UP)
+	_spectator.look_at_from_position(pos, map.fly_target, Vector3.UP)
 
 
 func _screenshot_tick(delta: float) -> void:
-	if not (_screen in ["title", "select", "settings", "results_shot"] or (_screen == "" and state == "menu")):
+	if not (_screen in ["title", "select", "settings", "match", "results_shot"] or (_screen == "" and state == "menu")):
 		return
 	_shot_wait += delta
 	if _shot_wait > (2.5 if _screen == "results_shot" else 1.5) and Engine.get_process_frames() > 30:
@@ -462,12 +537,14 @@ func local_hurt_feedback(amount: float, from: Vector3) -> void:
 
 func _on_died(victim: Combatant, killer: Combatant) -> void:
 	var weapon_name := "the drop"
+	if authority and rules:
+		victim.respawn_t = rules.respawn_time
 	if killer and killer != victim:
 		weapon_name = killer.weapon.get("name", "")
 		if authority:  # online clients get kills and score from host snapshots
 			killer.kills += 1
-			if killer.team != victim.team:
-				score[killer.team] += 1
+			if rules:
+				rules.on_kill(killer, victim)
 	hud.feed(killer if killer != victim else null, victim, weapon_name, victim.last_hit_head)
 	if killer == player and victim != player:
 		hud.elimination(victim, victim.last_hit_head)
@@ -783,9 +860,7 @@ func _fx_material(color: Color) -> StandardMaterial3D:
 func _end_match() -> void:
 	state = "ended"
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var winner := "draw"
-	if score.blue != score.red:
-		winner = "blue" if score.blue > score.red else "red"
+	var winner := rules.winner() if rules else "draw"
 	if combatants.is_empty():
 		push_error("Match ended with no combatants")
 		get_tree().quit(1)
@@ -827,12 +902,16 @@ func _report_and_quit() -> void:
 	var polys := nav_region.navigation_mesh.get_polygon_count()
 	var total_kills := 0
 	var total_damage := 0.0
-	print("AUTOTEST nav_polygons=%d seconds=%.1f score_blue=%d score_red=%d ultimates=%d" % [polys, elapsed, score.blue, score.red, ultimates_used])
+	print("AUTOTEST map=%s mode=%s nav_polygons=%d seconds=%.1f score_blue=%d score_red=%d ultimates=%d" % [map_id, mode.get("id", ""), polys, elapsed, score.blue, score.red, ultimates_used])
+	if rules and authority:
+		print("AUTOTEST objective %s ok=%s" % [rules.autotest_report(), rules.autotest_ok()])
 	for c in combatants:
 		total_kills += c.kills
 		total_damage += c.damage_dealt
 		print("AUTOTEST %s team=%s hero=%s kills=%d deaths=%d damage=%d pos=%s" % [c.display_name, c.team, c.hero.get("id", ""), c.kills, c.deaths, int(c.damage_dealt), c.global_position.snapped(Vector3.ONE * 0.1)])
 	var ok := polys > 0 and total_kills > 0 and total_damage > 0.0
+	if rules and authority:
+		ok = ok and rules.autotest_ok()
 	if net:
 		ok = _report_net() and ok
 		await get_tree().create_timer(1.0).timeout  # let the last reliable messages reach the other side
@@ -901,7 +980,8 @@ func build_net_config(lobby_players: Dictionary) -> Dictionary:
 	for slot in slots:
 		slot.pos = spawn_point(slot.team)
 		slot.alive = true
-	return {"slots": slots, "blue": 0, "red": 0, "time_left": float(mode.get("duration", 300)), "elapsed": 0.0, "packs": []}
+	return {"slots": slots, "blue": 0, "red": 0, "time_left": float(mode.get("duration", 300)), "elapsed": 0.0, "packs": [],
+		"map": map_id, "mode": mode.get("id", "tdm")}
 
 
 ## A hero for the first role the team does not have yet, or any hero once all three are covered.
@@ -925,7 +1005,8 @@ func current_net_config() -> Dictionary:
 	var packs := []
 	for a in _health_packs:
 		packs.append(a.get_meta("ready"))
-	return {"slots": slots, "blue": score.blue, "red": score.red, "time_left": time_left, "elapsed": elapsed, "packs": packs}
+	return {"slots": slots, "blue": score.blue, "red": score.red, "time_left": time_left, "elapsed": elapsed, "packs": packs,
+		"map": map_id, "mode": mode.get("id", "tdm"), "rules": rules.sync_state() if rules else []}
 
 
 ## Every peer: build the match the host described.
@@ -934,6 +1015,11 @@ func start_net_match(config: Dictionary) -> void:
 		return
 	net = _net_node
 	authority = Net.is_host
+	var cfg_map: String = config.get("map", Maps.DEFAULT)
+	if cfg_map != map_id:
+		load_map(cfg_map)
+	set_mode(config.get("mode", "tdm"))
+	_setup_rules()
 	net.begin(self)
 	net.suppress = true
 	for slot in config.slots:
@@ -945,6 +1031,10 @@ func start_net_match(config: Dictionary) -> void:
 	score = {"blue": int(config.blue), "red": int(config.red)}
 	time_left = float(config.time_left)
 	elapsed = float(config.elapsed)
+	if elapsed <= 0.0:
+		rules.start()
+		time_left = float(config.time_left) if mode.get("duration", 0) > 0 else time_left
+	rules.apply_state(config.get("rules", []))
 	if authority:
 		_begin_report()
 		for c in combatants:

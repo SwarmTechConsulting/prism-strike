@@ -53,6 +53,9 @@ jobs:
       - name: Smoke test (90 s all-bot match)
         run: ~/godot/godot --headless --path godot --fixed-fps 60 -- --autotest --seconds=90
 
+      - name: Smoke test every map and mode
+        run: GODOT=~/godot/godot godot/tools/smoke_all.sh 90
+
       - name: Web hub upload test (solo and online, against a local stand-in)
         run: GODOT=~/godot/godot godot/tools/hub_test.sh 40
 
