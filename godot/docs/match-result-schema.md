@@ -27,6 +27,7 @@ Versioning: adding a field keeps `/1`. Renaming or removing a field bumps to `/2
 | `score` | object | `{"blue": int, "red": int}` |
 | `winner` | string | `blue`, `red` or `draw` |
 | `reporter_id` | string | the reporter's anonymous install id (`user://telemetry/install_id`) |
+| `mode_stats` | object | per-mode numbers from `game.rules.stats()`, e.g. control `captures`, `held_blue`; payload `core`, `furthest_*`; elimination `rounds`, `round_winners`. `{}` for Respawn Clash |
 | `players` | array | one line per player slot, below |
 
 ## Player line
