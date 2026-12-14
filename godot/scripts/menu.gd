@@ -6,7 +6,7 @@ extends CanvasLayer
 
 signal play_requested(hero_id: String)
 
-const VERSION := "v0.5 preview"
+const VERSION := "v0.6 preview"
 const MODE_ORDER := ["tdm", "control", "payload", "elim"]
 
 var _root: Control

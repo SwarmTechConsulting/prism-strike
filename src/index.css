@@ -177,3 +177,37 @@
 .dusk-marker-none::-webkit-details-marker {
   display: none;
 }
+/* Game look (title screen, download, guide): matches the PC game's UI kit. */
+@layer utilities {
+  .game-skew {
+    clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  }
+  .game-panel {
+    background: rgba(16, 11, 36, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(10px);
+  }
+  .game-glow {
+    text-shadow: 0 0 28px rgba(167, 139, 250, 0.55);
+  }
+}
+@keyframes title-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.title-rise {
+  animation: title-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-rise,
+  .dusk-drift,
+  .dusk-up {
+    animation: none;
+  }
+}

@@ -7,10 +7,14 @@ A full-stack Base44 app: [TanStack Start](https://tanstack.com/start) (React 19,
 The PrismStrike web hub. Matches run in the Godot PC client (`godot/`); the hub holds accounts,
 careers, leaderboards, per-hero stats and the download links, and the game reports every match to it.
 
+Releases: publish a GitHub release (or push a `v*` tag) and the Godot workflow builds that tag and attaches
+`PrismStrike-{windows,macos,linux}.zip` to it in about 15 minutes; the Download page picks them up on its own.
+
 | Route | File |
 | --- | --- |
-| `/` | `src/routes/_site/index.jsx` — home: download, top players, latest matches, the roster |
-| `/download` | `src/routes/_site/download.jsx` — Linux, Windows and macOS builds from the latest GitHub release |
+| `/` | `src/routes/_site/index.jsx` — game-style title screen: play/download, heroes, modes and maps, top players, latest matches |
+| `/download` | `src/routes/_site/download.jsx` — detects the visitor's OS; Windows, macOS and Linux zips from the newest GitHub release that has them, with install steps, troubleshooting and updating |
+| `/guide` | `src/routes/_site/guide.jsx` — how to play: controls, first match, linking, invite codes, LAN/IP, career |
 | `/leaderboards` | `src/routes/_site/leaderboards.jsx` |
 | `/heroes` | `src/routes/_site/heroes.jsx` — per-hero pick share, win rate and averages (balance) |
 | `/players/$id`, `/matches/$matchId` | public career and scoreboard pages |

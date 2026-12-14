@@ -126,19 +126,34 @@ export const getMatch = createServerFn({ method: "GET" })
   });
 
 /** The latest GitHub release of the PC game (built by .github/workflows/godot.yml on a v* tag). */
+const RELEASE_FILES = ["PrismStrike-linux.zip", "PrismStrike-windows.zip", "PrismStrike-macos.zip"];
+
+/**
+ * The newest published release that has the game builds attached. A release whose
+ * builds are still being made (CI takes ~15 minutes) is returned as `pending` so the
+ * Download page can say so instead of linking to files that don't exist yet.
+ */
 export const getLatestRelease = createServerFn({ method: "GET" }).handler(async () => {
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "prism-strike-hub" },
     });
     if (!res.ok) return null;
-    const r = await res.json();
-    return {
+    const list = (await res.json()).filter((r) => !r.draft && !r.prerelease);
+    const shape = (r) => ({
       tag: String(r.tag_name || ""),
       name: String(r.name || r.tag_name || ""),
       published_at: r.published_at || null,
       url: r.html_url,
-      assets: (r.assets || []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
+      assets: (r.assets || [])
+        .filter((a) => RELEASE_FILES.includes(a.name))
+        .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url })),
+    });
+    const ready = list.find((r) => (r.assets || []).some((a) => RELEASE_FILES.includes(a.name)));
+    const newest = list[0];
+    return {
+      release: ready ? shape(ready) : null,
+      pending: newest && newest !== ready ? shape(newest) : null,
     };
   } catch {
     return null;
