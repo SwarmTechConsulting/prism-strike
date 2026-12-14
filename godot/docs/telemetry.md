@@ -67,7 +67,7 @@ PRISMSTRIKE_TELEMETRY=1 godot --headless --path godot --fixed-fps 60 -- --autote
 
 - **Every player, from PostHog:** run the **Hero balance report** workflow from the GitHub Actions tab (it also runs every Monday) and download `hero-balance-report` from the run's Artifacts. It has an all-lines report and a humans-only one, and prints the table on the run's summary page. Locally: `POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... python3 godot/tools/telemetry/balance_report.py --posthog --days 14 --humans-only`.
 - **Your own matches:** `python3 godot/tools/telemetry/balance_report.py` reads this machine's match log.
-- **Before there are players:** `godot/tools/telemetry/bot_sim.sh 100` plays 100 all-bot five-minute matches headless (about 10 s each), then `python3 godot/tools/telemetry/balance_report.py --log /tmp/prismstrike-sim.jsonl`. Bots aim alike whatever the hero, so this shows a hero's kit strength, not how hard it is to play.
+- **Before there are players:** `godot/tools/telemetry/balance_sim.py --per-combo 17 --log /tmp/sim.jsonl` plays 204 all-bot matches headless across every map and mode, four at a time (about 17 minutes on 4 cores), then `python3 godot/tools/telemetry/balance_report.py --log /tmp/sim.jsonl`. Add `-- --blue=prism --red=cinder` to fix heroes for a matchup test (open roles stay random). The report splits each hero's damage into weapon, ability and ultimate. `bot_sim.sh` still plays matches one at a time on the default map. Bots aim alike whatever the hero, so this shows a hero's kit strength, not how hard it is to play.
 
 Filters: `--mode`, `--map`, `--humans-only`, `--min-version 0.5.0` (after a balance patch), `--days`.
 

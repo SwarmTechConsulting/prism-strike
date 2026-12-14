@@ -60,7 +60,7 @@ func aim_direction() -> Vector3:
 
 func ult_aim_point() -> Vector3:
 	if target:
-		return Vector3(target.global_position.x, 0.0, target.global_position.z)
+		return target.global_position
 	return super.ult_aim_point()
 
 

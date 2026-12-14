@@ -520,7 +520,7 @@ export class GameEngine {
       this.spawnProjectile({
         pos: this.camera.position.clone().addScaledVector(dir, 1),
         vel: dir.clone().multiplyScalar(30),
-        damage: 55,
+        damage: p.hero.ability.damage ?? 55,
         radius: 4.5,
         team: p.team,
         ownerId: p.id,
@@ -558,7 +558,7 @@ export class GameEngine {
     } else if (kind === "beam") {
       this.castBeam(p, dir, 220);
     } else if (kind === "barrage") {
-      this.spawnBarrage(aimPoint, p, 10, 70);
+      this.spawnBarrage(aimPoint, p, 10, p.hero.ultimate.damage ?? 70);
     } else if (kind === "turret") {
       this.spawnTurret(p);
       this.combatants.forEach((e) => {
@@ -656,7 +656,8 @@ export class GameEngine {
       pos: group.position.clone(),
       team: owner.team,
       ownerId: owner.id,
-      life: 12,
+      life: owner.hero.ability.duration ?? 12,
+      damage: owner.hero.ability.damage ?? 12,
       fireCd: 0.8,
       color: owner.hero.color,
       glow: owner.hero.glow,

@@ -1,7 +1,8 @@
 class_name WispDrone
 extends Node3D
 ## Prism's Wisp Drone and Gearwork's Cogstorm Turret: hover (or sit) where deployed
-## and fire at the nearest visible enemy for twelve seconds (numbers from the web prototype).
+## and fire at the nearest visible enemy. The drone's damage and lifetime come from
+## Prism's hero data; the turret keeps its twelve seconds.
 
 const RANGE := 34.0
 
@@ -23,6 +24,11 @@ func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> vo
 	owner_c = p_owner
 	_home = at
 	position = at
+	if not turret:
+		# Wisp Drone numbers live in the hero data (data/heroes.json)
+		var ab: Dictionary = owner_c.hero.get("ability", {})
+		damage = float(ab.get("damage", damage))
+		life = float(ab.get("duration", life))
 	if turret:
 		fixed = true
 		cadence = 0.4

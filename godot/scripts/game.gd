@@ -583,10 +583,20 @@ func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: flo
 
 
 func spawn_barrage(owner_c: Combatant, center: Vector3, count: int, damage: float) -> void:
+	var space := get_world_3d().direct_space_state
 	for i in count:
 		var target := center + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
-		var start := target + Vector3(randf_range(-5, 5), 30.0 + randf_range(0, 8), randf_range(-5, 5))
-		var vel := Vector3(target.x - start.x, -30.0, target.z - start.z)
+		# Meteors fall from under any roof above the landing point, so the ultimate works
+		# indoors (Neon Vault's ceiling used to swallow every meteor) and under skywalks.
+		var h := 30.0 + randf_range(0, 8)
+		var roof := space.intersect_ray(PhysicsRayQueryParameters3D.create(target + Vector3.UP, target + Vector3.UP * (h + 1.0), Combatant.WORLD_MASK))
+		if not roof.is_empty():
+			h = maxf(3.0, roof.position.y - target.y - 1.0)
+		# fall time for 30 m/s down plus 16 m/s² gravity; the sideways drift lands on target
+		var t := (-30.0 + sqrt(900.0 + 32.0 * h)) / 16.0
+		var drift := Vector3(randf_range(-5, 5), 0, randf_range(-5, 5)) * (h / 34.0)
+		var start := target + drift + Vector3(0, h, 0)
+		var vel := Vector3(-drift.x / t, -30.0, -drift.z / t)
 		spawn_projectile(owner_c, start, vel, damage, 4.6, false, 16.0, 0.45, "ultimate")
 
 

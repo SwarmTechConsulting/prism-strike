@@ -50,6 +50,7 @@ Versioning: adding a field keeps `/1`. Renaming or removing a field bumps to `/2
 | `abilities` | int | abilities used |
 | `damage_taken` | int | |
 | `headshot_kills` | int | kills whose final hit was a headshot |
+| `damage_by` | object | `damage` split by source: `{"weapon": int, "ability": int, "ultimate": int}` (game 0.5+; drones, mines and the orb count as ability, the turret, beam and meteors as ultimate) |
 | `seconds_played` | number | time in the match for this line |
 | `left_early` | bool | the slot changed hands mid-match: a human left (a bot took over) or a bot was replaced by a joining player. The slot's new holder gets its own line. |
 
@@ -68,6 +69,7 @@ Versioning: adding a field keeps `/1`. Renaming or removing a field bumps to `/2
     {"slot": 0, "name": "You", "team": "blue", "hero": "nova", "role": "fighter", "bot": false,
      "bot_difficulty": null, "hub_id": "", "kills": 9, "deaths": 4, "damage": 3120, "healing": 0,
      "ultimates": 2, "mvp": true, "abilities": 14, "damage_taken": 2210, "headshot_kills": 2,
+     "damage_by": {"weapon": 2300, "ability": 610, "ultimate": 230},
      "seconds_played": 300.0, "left_early": false}
   ]
 }
