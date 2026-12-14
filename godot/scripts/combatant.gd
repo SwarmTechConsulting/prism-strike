@@ -33,6 +33,7 @@ var weapon: Dictionary
 var team := "blue"
 var display_name := ""
 var is_player := false
+var net_id := -1  # slot id in online matches
 
 var max_hp := 100.0
 var hp := 100.0
@@ -190,7 +191,7 @@ func tick_timers(delta: float) -> void:
 	ability_cd = maxf(0.0, ability_cd - delta)
 	buff_t = maxf(0.0, buff_t - delta)
 	slow_t = maxf(0.0, slow_t - delta)
-	if aura_t > 0.0 and alive:
+	if aura_t > 0.0 and alive and game.authority:
 		aura_t -= delta
 		_aura_tick -= delta
 		if _aura_tick <= 0.0:
@@ -300,8 +301,29 @@ func fire() -> void:
 		return
 	var origin := aim_origin()
 	var dir := aim_direction()
+	var shot_seed := randi()
+	if game.authority:
+		resolve_shot(origin, dir, shot_seed, spread_mult())
+	else:
+		# Online client: draw the tracers now; the host repeats the shot with the same seed and deals the damage.
+		resolve_shot(origin, dir, shot_seed, spread_mult(), -1, 0, false)
+		game.net.send_fire(origin, dir, shot_seed, spread_mult())
+	game.play_sfx(weapon.get("type", "auto"), origin)
+	on_fired()
+	ammo -= 1
+	fire_cd = float(weapon.get("cooldown", 0.5))
+	if ammo <= 0:
+		start_reload()
+
+
+## Traces every pellet of one shot. The seed fixes the pellet spread, so host and client agree.
+## With rewind_tick >= 0 (the host resolving a client's shot), enemies are tested where they
+## stood at that host tick rather than where they are now: lag compensation.
+func resolve_shot(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float, rewind_tick := -1, exclude_peer := 0, apply := true) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = shot_seed
 	var aim_basis := Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
-	var spread := float(weapon.get("spread", 0.01)) * spread_mult()
+	var spread := float(weapon.get("spread", 0.01)) * spread_m
 	var weapon_range := float(weapon.get("range", 60))
 	var pellets := int(weapon.get("pellets", 1))
 	var base_damage := float(weapon.get("damage", 10)) * (1.5 if buff_t > 0.0 else 1.0)
@@ -309,31 +331,49 @@ func fire() -> void:
 	var tracer_color := Color(hero.get("glow", "#ffffff"))
 
 	for i in pellets:
-		var jitter := aim_basis.x * randf_range(-spread, spread) + aim_basis.y * randf_range(-spread, spread)
+		var jitter := aim_basis.x * rng.randf_range(-spread, spread) + aim_basis.y * rng.randf_range(-spread, spread)
 		var d := (dir + jitter).normalized()
 		var to := origin + d * weapon_range
-		var q := PhysicsRayQueryParameters3D.create(origin, to, SHOT_MASK, [get_rid()])
-		var hit := space.intersect_ray(q)
 		var end := to
-		if not hit.is_empty():
-			end = hit.position
-			var c = hit.collider
-			if c is Combatant and c.alive and c.team != team:
-				var dist := origin.distance_to(end)
-				var dmg := base_damage * _falloff(dist, weapon_range)
-				var head: bool = hit.position.y - c.global_position.y > HEAD_HEIGHT
-				if head:
-					dmg *= HEADSHOT_MULT
-				c.take_damage(dmg, self, head)
+		var victim: Combatant = null
+		var head := false
+		if rewind_tick >= 0:
+			var wall := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, to, WORLD_MASK))
+			var best := weapon_range if wall.is_empty() else origin.distance_to(wall.position)
+			end = origin + d * best
+			for e in game.enemies_of(self):
+				var feet: Vector3 = game.net.position_at(e, rewind_tick)
+				var t := _ray_capsule(origin, d, weapon_range, feet)
+				if t >= 0.0 and t < best:
+					best = t
+					victim = e
+					end = origin + d * t
+					head = end.y - feet.y > HEAD_HEIGHT
+		else:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, to, SHOT_MASK, [get_rid()]))
+			if not hit.is_empty():
+				end = hit.position
+				var c = hit.collider
+				if c is Combatant and c.alive and c.team != team:
+					victim = c
+					head = end.y - c.global_position.y > HEAD_HEIGHT
+		if victim and apply:
+			var dmg := base_damage * _falloff(origin.distance_to(end), weapon_range)
+			if head:
+				dmg *= HEADSHOT_MULT
+			victim.take_damage(dmg, self, head)
 		if i == 0 or pellets <= 3:
-			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color)
+			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color, exclude_peer)
 
-	game.play_sfx(weapon.get("type", "auto"), origin)
-	on_fired()
-	ammo -= 1
-	fire_cd = float(weapon.get("cooldown", 0.5))
-	if ammo <= 0:
-		start_reload()
+
+## Distance along a ray to a body capsule standing at `feet` (radius 0.45, 1.8 tall), or -1 on a miss.
+static func _ray_capsule(origin: Vector3, d: Vector3, length: float, feet: Vector3) -> float:
+	var r := 0.45
+	var pts := Geometry3D.get_closest_points_between_segments(origin, origin + d * length, feet + Vector3(0, r, 0), feet + Vector3(0, 1.8 - r, 0))
+	var gap: float = (pts[0] as Vector3).distance_to(pts[1])
+	if gap > r:
+		return -1.0
+	return maxf(0.0, (pts[0] - origin).dot(d) - sqrt(r * r - gap * gap))
 
 
 ## Hook for the player's camera recoil.
@@ -354,6 +394,8 @@ func _falloff(dist: float, weapon_range: float) -> float:
 # ------------------------------------------------------------------ abilities
 ## Ability and ultimate numbers match the web prototype (engine.js and systems.js).
 func use_ability() -> bool:
+	if not game.authority:
+		return game.net.request_ability(self, false)
 	if not alive or ability_cd > 0.0:
 		return false
 	var color := Color(hero.get("color", "#ffffff"))
@@ -372,7 +414,7 @@ func use_ability() -> bool:
 				if off.length() < 7.0 and game.has_line_of_sight(global_position + Vector3.UP, e.global_position + Vector3.UP):
 					e.take_damage(45.0, self, false)
 					off.y = 0
-					e.velocity += off.normalized() * 14.0 + Vector3(0, 5.0, 0)
+					e.add_impulse(off.normalized() * 14.0 + Vector3(0, 5.0, 0))
 			game.spawn_ring(global_position, color, 9.0)
 		"orb":  # Cinder: Seeker Orb, slow homing burst for 55
 			game.spawn_projectile(self, aim_origin() + aim_direction(), aim_direction() * 30.0, 55.0, 4.5, true, 0.0)
@@ -388,6 +430,8 @@ func use_ability() -> bool:
 
 
 func use_ultimate() -> bool:
+	if not game.authority:
+		return game.net.request_ability(self, true)
 	if not alive or ult_charge < 100.0:
 		return false
 	var color := Color(hero.get("color", "#ffffff"))
@@ -443,6 +487,8 @@ func _dash_contacts() -> void:
 
 # ------------------------------------------------------------------ health
 func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
+	if not game.authority:
+		return  # online clients only show damage; the host decides it
 	if not alive or spawn_guard_t > 0.0:
 		return
 	if attacker:
@@ -470,6 +516,8 @@ func die(killer: Combatant) -> void:
 	velocity = Vector3.ZERO
 	visible = false
 	_shape.set_deferred("disabled", true)
+	if game.net and game.authority:
+		game.net.on_died(self, killer)
 	died.emit(self, killer)
 
 
@@ -489,7 +537,24 @@ func respawn(at: Vector3, facing: Vector3) -> void:
 	visible = true
 	spawn_guard_t = 1.5
 	_shape.set_deferred("disabled", false)
+	if game.net and game.authority:
+		game.net.on_respawn(self, at, facing)
 
 
 func heal(amount: float) -> void:
-	hp = minf(max_hp, hp + amount)
+	if game.authority:
+		hp = minf(max_hp, hp + amount)
+
+
+## Knockback. Online, a remote human's body moves on its owner's machine (see NetPuppet).
+func add_impulse(v: Vector3) -> void:
+	velocity += v
+
+
+## Dead without the death event: for joining a match where this combatant is already down.
+func hide_dead(respawn_in: float) -> void:
+	alive = false
+	hp = 0.0
+	respawn_t = respawn_in
+	visible = false
+	_shape.set_deferred("disabled", true)

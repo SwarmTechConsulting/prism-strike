@@ -11,6 +11,7 @@ var radius := 4.5
 var homing := false
 var gravity := 0.0
 var life := 6.0
+var puppet := false  # online client copy: flies, but the host decides where it bursts
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3, p_vel: Vector3, p_damage: float, p_radius: float, p_homing: bool, p_gravity: float, size := 0.3) -> void:
@@ -54,6 +55,11 @@ func _physics_process(delta: float) -> void:
 			vel = vel.lerp(steer, minf(1.0, delta * 2.2))
 	vel.y -= gravity * delta
 	var next := global_position + vel * delta
+	if puppet:
+		global_position = next
+		if life <= -2.0:
+			queue_free()  # the host's despawn normally arrives long before this
+		return
 	var q := PhysicsRayQueryParameters3D.create(global_position, next, Combatant.WORLD_MASK)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
