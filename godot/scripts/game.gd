@@ -71,6 +71,7 @@ var _net_node: NetMatch
 var _map_root: Node3D
 var _decals: Array[Decal] = []
 var atmosphere: Atmosphere
+var _lineup := {"blue": [], "red": []}  # --blue= / --red= hero picks for autotest balance sims
 static var _cli_net_done := false  # --host / --join only apply to the first launch, not to scene reloads
 
 
@@ -107,6 +108,9 @@ func _ready() -> void:
 			Settings.time_of_day = maxi(0, Atmosphere.TIMES.find(arg.get_slice("=", 1)))
 		elif arg.begins_with("--weather="):  # 0 clear, 1 ambient life, 2 rain (not saved)
 			Settings.weather = clampi(int(arg.get_slice("=", 1)), 0, 2)
+		elif arg.begins_with("--blue=") or arg.begins_with("--red="):
+			# balance sims: --blue=prism --red=cinder,aegis fixes those heroes; open roles stay random
+			_lineup[arg.get_slice("=", 0).trim_prefix("--")] = Array(arg.get_slice("=", 1).split(",", false))
 	if not Maps.ids().has(want_map):
 		want_map = Maps.DEFAULT
 	mode = HeroDB.get_mode(want_mode)
@@ -343,7 +347,7 @@ func start_match(hero_id: String) -> void:
 	menu.visible = false
 	_setup_rules()
 	# Role lock: each team fields one fighter, one mage and one healer.
-	var blue_bots := _role_locked_roster(hero_id)
+	var blue_bots := _role_locked_roster(hero_id, "blue")
 	if hero_id != "":
 		player = Player.new()
 		player.setup(self, hero_id, "blue", "You")
@@ -351,7 +355,7 @@ func start_match(hero_id: String) -> void:
 		_add_combatant(player)
 	for h in blue_bots:
 		_add_bot(h, "blue")
-	for h in _role_locked_roster(""):
+	for h in _role_locked_roster("", "red"):
 		_add_bot(h, "red")
 	for c in combatants:
 		var at := spawn_point(c.team)
@@ -380,15 +384,16 @@ func _begin_report() -> void:
 	departed.clear()
 
 
-## Picks a random hero for every role the team still needs.
-func _role_locked_roster(taken_hero: String) -> Array[String]:
+## Picks a random hero for every role the team still needs (or the --blue= / --red= pick for that role).
+func _role_locked_roster(taken_hero: String, team: String) -> Array[String]:
 	var taken_class: String = HeroDB.get_hero(taken_hero).get("className", "") if taken_hero != "" else ""
 	var roster: Array[String] = []
 	for cls in ["fighter", "mage", "healer"]:
 		if cls == taken_class:
 			continue
 		var options: Array = HeroDB.heroes.values().filter(func(h): return h.get("className", "") == cls)
-		roster.append(options.pick_random().get("id", "bulwark"))
+		var forced: Array = options.filter(func(h): return _lineup.get(team, []).has(h.get("id", "")))
+		roster.append((forced if not forced.is_empty() else options).pick_random().get("id", "bulwark"))
 	return roster
 
 
@@ -578,19 +583,19 @@ func has_line_of_sight(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
-func area_damage(center: Vector3, radius: float, damage: float, owner_c: Combatant, need_los := true) -> void:
+func area_damage(center: Vector3, radius: float, damage: float, owner_c: Combatant, need_los := true, source := "ultimate") -> void:
 	for e in enemies_of(owner_c):
 		if e.global_position.distance_to(center) < radius and (not need_los or has_line_of_sight(center + Vector3(0, 1, 0), e.global_position + Vector3(0, 1, 0))):
-			e.take_damage(damage, owner_c, false)
+			e.take_damage(damage, owner_c, false, source)
 
 
 ## Burst damage that drops to 70% at the edge, as in the web prototype. `slow` seconds of slow.
-func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow := 0.0) -> void:
+func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow := 0.0, source := "ability") -> void:
 	for e in enemies_of(owner_c):
 		var centre := e.global_position + Vector3(0, 0.9, 0)
 		var d := centre.distance_to(at)
 		if d <= radius and has_line_of_sight(at + Vector3(0, 0.3, 0), centre):
-			e.take_damage(damage * (1.0 - 0.3 * d / radius), owner_c, false)
+			e.take_damage(damage * (1.0 - 0.3 * d / radius), owner_c, false, source)
 			if slow > 0.0:
 				e.slow_t = maxf(e.slow_t, slow)
 	spawn_ring(Vector3(at.x, 0.0, at.z), Color(owner_c.hero.get("color", "#ffffff")), radius * 2.1)
@@ -601,8 +606,9 @@ func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow
 	play_sfx("explosion", at, 0.0, true)
 
 
-func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3) -> void:
+func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3, source := "ability") -> void:
 	var p := Projectile.new()
+	p.source = source
 	add_child(p)
 	p.setup(self, owner_c, at, vel, damage, radius, homing, gravity, size)
 	if net:
@@ -610,11 +616,21 @@ func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: flo
 
 
 func spawn_barrage(owner_c: Combatant, center: Vector3, count: int, damage: float) -> void:
+	var space := get_world_3d().direct_space_state
 	for i in count:
 		var target := center + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
-		var start := target + Vector3(randf_range(-5, 5), 30.0 + randf_range(0, 8), randf_range(-5, 5))
-		var vel := Vector3(target.x - start.x, -30.0, target.z - start.z)
-		spawn_projectile(owner_c, start, vel, damage, 4.6, false, 16.0, 0.45)
+		# Meteors fall from under any roof above the landing point, so the ultimate works
+		# indoors (Neon Vault's ceiling used to swallow every meteor) and under skywalks.
+		var h := 30.0 + randf_range(0, 8)
+		var roof := space.intersect_ray(PhysicsRayQueryParameters3D.create(target + Vector3.UP, target + Vector3.UP * (h + 1.0), Combatant.WORLD_MASK))
+		if not roof.is_empty():
+			h = maxf(3.0, roof.position.y - target.y - 1.0)
+		# fall time for 30 m/s down plus 16 m/s² gravity; the sideways drift lands on target
+		var t := (-30.0 + sqrt(900.0 + 32.0 * h)) / 16.0
+		var drift := Vector3(randf_range(-5, 5), 0, randf_range(-5, 5)) * (h / 34.0)
+		var start := target + drift + Vector3(0, h, 0)
+		var vel := Vector3(-drift.x / t, -30.0, -drift.z / t)
+		spawn_projectile(owner_c, start, vel, damage, 4.6, false, 16.0, 0.45, "ultimate")
 
 
 func spawn_heal_field(owner_c: Combatant, at: Vector3) -> void:
@@ -654,7 +670,7 @@ func cast_beam(owner_c: Combatant, origin: Vector3, dir: Vector3, damage: float)
 		if t < 0.0 or t > length:
 			continue
 		if (origin + dir * t).distance_to(centre) < 2.4:
-			e.take_damage(damage, owner_c, false)
+			e.take_damage(damage, owner_c, false, "ultimate")
 	var beam_color := Color(owner_c.hero.get("glow", "#ffffff"))
 	play_fx("beam", [origin - Vector3(0, 0.3, 0) + dir * 0.8, end, beam_color])
 	if net and authority:

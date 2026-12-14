@@ -66,6 +66,7 @@ static func player_line(game: Node, c: Combatant, slot: int, mvp: bool, left_ear
 		"mvp": mvp,
 		"abilities": c.abilities_used,
 		"damage_taken": roundi(c.damage_taken),
+		"damage_by": {"weapon": roundi(c.damage_by.weapon), "ability": roundi(c.damage_by.ability), "ultimate": roundi(c.damage_by.ultimate)},
 		"headshot_kills": c.headshot_kills,
 		"seconds_played": snappedf(maxf(0.0, game.elapsed - c.joined_at), 0.1),
 		"left_early": left_early,

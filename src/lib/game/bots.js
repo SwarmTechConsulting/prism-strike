@@ -372,7 +372,7 @@ function botAbility(engine, bot) {
     engine.spawnProjectile({
       pos: bot.pos.clone().setY(1.5).addScaledVector(dir, 1),
       vel: dir.clone().multiplyScalar(30),
-      damage: 55,
+      damage: bot.hero.ability.damage ?? 55,
       radius: 4.5,
       team: bot.team,
       ownerId: bot.id,
@@ -429,7 +429,7 @@ function botUltimate(engine, bot) {
   } else if (kind === "barrage") {
     if (!target) return;
     bot.ultCharge = 0;
-    engine.spawnBarrage(target.pos.clone(), bot, 10, 70);
+    engine.spawnBarrage(target.pos.clone(), bot, 10, bot.hero.ultimate.damage ?? 70);
   } else if (kind === "teamHeal") {
     const hurt = engine.combatants.filter(
       (e) => e.alive && e.team === bot.team && e.hp < e.maxHp * 0.7,

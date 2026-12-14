@@ -81,7 +81,7 @@ export const HEROES = [
     glow: "#ffb3d1",
     portrait:
       "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/656fcd89dd04905c3fae54ba4ba535fd_generated_image.png",
-    hp: 195,
+    hp: 205,
     speed: 6.9,
     quote: "Gravity is a habit. I quit.",
     bio:
@@ -143,8 +143,10 @@ export const HEROES = [
     ability: {
       name: "Wisp Drone",
       kind: "drone",
-      cooldown: 14,
-      detail: "Deploys a hovering drone that fires on enemies for twelve seconds.",
+      cooldown: 15,
+      damage: 9,
+      duration: 8,
+      detail: "Deploys a hovering drone that fires on enemies for eight seconds.",
     },
     ultimate: {
       name: "Starfall Lance",
@@ -164,7 +166,7 @@ export const HEROES = [
     glow: "#ff4d6d",
     portrait:
       "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/84443553c83c6d4bbc4e35f3375e1214_generated_image.png",
-    hp: 170,
+    hp: 180,
     speed: 6.1,
     quote: "Fire is only impolite if you leave survivors.",
     bio:
@@ -173,7 +175,7 @@ export const HEROES = [
       name: "Ember Lance",
       type: "auto",
       detail: "Rapid arcane bolts with a burning trail.",
-      damage: 19,
+      damage: 20,
       pellets: 1,
       cooldown: 0.32,
       ammo: 14,
@@ -185,11 +187,13 @@ export const HEROES = [
       name: "Seeker Orb",
       kind: "orb",
       cooldown: 10,
-      detail: "Launches a slow homing orb that bursts for 55 area damage.",
+      damage: 65,
+      detail: "Launches a slow homing orb that bursts for 65 area damage.",
     },
     ultimate: {
       name: "Meteor Chorus",
       kind: "barrage",
+      damage: 70,
       detail: "Ten meteors rain onto the aim point, each bursting for 70.",
     },
     stats: { impact: 9, mobility: 5, support: 3 },

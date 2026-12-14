@@ -84,7 +84,7 @@
       "color": "#ff3d81",
       "glow": "#ffb3d1",
       "portrait": "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/656fcd89dd04905c3fae54ba4ba535fd_generated_image.png",
-      "hp": 195,
+      "hp": 205,
       "speed": 6.9,
       "quote": "Gravity is a habit. I quit.",
       "bio": "Rin fought twelve seasons in the zero-gravity boxing circuit, where a punch thrown at the wrong angle spun you into the crowd. She retired undefeated, then found that station life was too quiet. Now she fights planetside with a pair of vector SMGs and a palm strike that hits like a docking clamp.",
@@ -147,8 +147,10 @@
       "ability": {
         "name": "Wisp Drone",
         "kind": "drone",
-        "cooldown": 14,
-        "detail": "Deploys a hovering drone that fires on enemies for twelve seconds."
+        "cooldown": 15,
+        "damage": 9,
+        "duration": 8,
+        "detail": "Deploys a hovering drone that fires on enemies for eight seconds."
       },
       "ultimate": {
         "name": "Starfall Lance",
@@ -171,7 +173,7 @@
       "color": "#ff9d2f",
       "glow": "#ff4d6d",
       "portrait": "https://media.base44.com/images/public/6b1e5595acd950334f00ad42/84443553c83c6d4bbc4e35f3375e1214_generated_image.png",
-      "hp": 170,
+      "hp": 180,
       "speed": 6.1,
       "quote": "Fire is only impolite if you leave survivors.",
       "bio": "Ozric was a siege-artillerist in the Ember Wars, back when a mage's job was to make a wall stop being a wall. He was sealed in a lighthouse for four hundred years for a joke about a duke's nose, and walked out into a century that had forgotten how to be afraid of him. He is delighted by this.",
@@ -179,7 +181,7 @@
         "name": "Ember Lance",
         "type": "auto",
         "detail": "Rapid arcane bolts with a burning trail.",
-        "damage": 19,
+        "damage": 20,
         "pellets": 1,
         "cooldown": 0.32,
         "ammo": 14,
@@ -191,11 +193,13 @@
         "name": "Seeker Orb",
         "kind": "orb",
         "cooldown": 10,
-        "detail": "Launches a slow homing orb that bursts for 55 area damage."
+        "damage": 65,
+        "detail": "Launches a slow homing orb that bursts for 65 area damage."
       },
       "ultimate": {
         "name": "Meteor Chorus",
         "kind": "barrage",
+        "damage": 70,
         "detail": "Ten meteors rain onto the aim point, each bursting for 70."
       },
       "stats": {
