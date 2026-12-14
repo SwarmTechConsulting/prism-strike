@@ -22,6 +22,7 @@ var _autotest := false
 var _autotest_seconds := 90.0
 var _screenshot_path := ""
 var _start_hero := ""
+var _view := PackedFloat64Array()  # --view=x,y,z,tx,ty,tz: fixed camera for map screenshots
 var _spectator: Camera3D
 var _name_idx := 0
 var _health_packs: Array[Area3D] = []
@@ -39,6 +40,8 @@ func _ready() -> void:
 			_screenshot_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--hero="):
 			_start_hero = arg.get_slice("=", 1)
+		elif arg.begins_with("--view="):
+			_view = arg.get_slice("=", 1).split_floats(",")
 
 	_build_environment()
 	nav_region = Arena.new().build(self)
@@ -48,10 +51,14 @@ func _ready() -> void:
 	add_child(_spectator)
 	_spectator.look_at_from_position(Vector3(44, 34, 64), Vector3(0, 0, 4), Vector3.UP)
 	_spectator.make_current()
+	if _view.size() == 6:
+		_spectator.look_at_from_position(Vector3(_view[0], _view[1], _view[2]), Vector3(_view[3], _view[4], _view[5]), Vector3.UP)
 
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(self)
+	if _view.size() == 6:
+		hud.visible = false
 	hud.hero_chosen.connect(start_match)
 	hud.restart_requested.connect(func(): get_tree().reload_current_scene())
 
@@ -63,41 +70,7 @@ func _ready() -> void:
 
 # ------------------------------------------------------------------ setup
 func _build_environment() -> void:
-	var env := Environment.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("6f5bb8")
-	sky_mat.sky_horizon_color = Color("f1d4ec")
-	sky_mat.ground_horizon_color = Color("e9d8f4")
-	sky_mat.ground_bottom_color = Color("8d7cc4")
-	sky_mat.sun_angle_max = 20.0
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.6
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.glow_enabled = true
-	env.glow_intensity = 0.9
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 1.1
-	env.ssao_enabled = true
-	env.ssao_radius = 1.6
-	env.fog_enabled = true
-	env.fog_light_color = Color("e8ddf7")
-	env.fog_density = 0.0015
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-
-	var sun := DirectionalLight3D.new()
-	sun.light_color = Color("ffe6d6")
-	sun.light_energy = 1.4
-	sun.shadow_enabled = true
-	sun.rotation_degrees = Vector3(-38, 35, 0)
-	add_child(sun)
+	Arena.build_environment(self)
 
 
 func _build_health_packs() -> void:
