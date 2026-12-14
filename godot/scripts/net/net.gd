@@ -17,7 +17,7 @@ const DEFAULT_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_PLAYERS := 6
 const TEAM_SIZE := 3
-const PROTOCOL := 2  # 2: players send their web hub id (_hub_hello)
+const PROTOCOL := 3  # 2: players send their web hub id (_hub_hello); 3: the lobby carries the map and mode
 const INVITE_JOIN_TIMEOUT := 40.0
 const BEACON_EVERY := 1.0
 const LAN_TIMEOUT := 4.0
@@ -37,6 +37,8 @@ var use_upnp := true
 var via_invite := false  # this session runs over an invite code (WebRTC), not ENet
 var invite_code := ""  # host: the code to share; guest: the code being joined
 var invite: InviteLink
+var match_map := "lumen_terrace"  # the host's pick, shown to everyone in the lobby
+var match_mode := "tdm"
 
 var _beacon: PacketPeerUDP
 var _sent_hub_id := "-"
@@ -61,6 +63,15 @@ func _ready() -> void:
 	add_child(invite)
 	invite.code_ready.connect(_on_invite_code)
 	invite.failed.connect(_on_invite_failed)
+	Settings.changed.connect(_on_settings_changed)
+
+
+## The host's map and mode follow its menu pick; clients hear about it in the lobby.
+func _on_settings_changed() -> void:
+	if active and is_host and not in_match and (Settings.map_id != match_map or Settings.mode_id != match_mode):
+		match_map = Settings.map_id
+		match_mode = Settings.mode_id
+		_broadcast_lobby()
 
 
 func my_id() -> int:
@@ -80,6 +91,8 @@ func host_game(p_port := DEFAULT_PORT) -> bool:
 	active = true
 	is_host = true
 	in_match = false
+	match_map = Settings.map_id
+	match_mode = Settings.mode_id
 	players = {1: {"name": my_name, "hero": my_hero, "team": "blue"}}
 	_start_beacon()
 	if use_upnp:
@@ -121,6 +134,8 @@ func host_invite() -> bool:
 	via_invite = true
 	in_match = false
 	invite_code = ""
+	match_map = Settings.map_id
+	match_mode = Settings.mode_id
 	players = {1: {"name": my_name, "hero": my_hero, "team": "blue"}}
 	_set_status("Getting an invite code…")
 	lobby_changed.emit()
@@ -333,9 +348,11 @@ func _rejected(reason: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _lobby(p_players: Dictionary, p_in_match: bool) -> void:
+func _lobby(p_players: Dictionary, p_in_match: bool, p_map: String, p_mode: String) -> void:
 	players = p_players
 	in_match = p_in_match
+	match_map = p_map
+	match_mode = p_mode
 	if players.has(my_id()) and not in_match:
 		_set_status("In lobby. Pick a hero; the host starts the match.")
 	lobby_changed.emit()
@@ -388,7 +405,7 @@ func _try_switch(id: int) -> void:
 func _broadcast_lobby() -> void:
 	if not is_host:
 		return
-	_lobby.rpc(players, in_match)
+	_lobby.rpc(players, in_match, match_map, match_mode)
 	lobby_changed.emit()
 
 

@@ -21,6 +21,8 @@ var _lan: VBoxContainer
 var _status: Label
 var _share: Label
 var _roster: Label
+var _match_line: Label
+var _change: Button
 var _start: Button
 var _switch: Button
 
@@ -90,6 +92,8 @@ func build(p_game: Node) -> void:
 	_invite_label = _label(_invite_box, "", 30, INK)
 	_button(_invite_box, "Copy code", func(): DisplayServer.clipboard_set(Net.invite_code))
 	_share = _label(_online, "", 13, QUIET)
+	_match_line = _label(_online, "", 14, Color("67e8f9"))
+	_change = _button(_online, "Change mode or map", func(): game.menu.show_screen("match"))
 	_roster = _label(_online, "", 14, INK)
 	_switch = _button(_online, "Switch team", func(): Net.switch_team())
 	_start = _button(_online, "Start match", func(): Net.start_match())
@@ -159,6 +163,8 @@ func _refresh() -> void:
 		if Net.port != Net.DEFAULT_PORT:
 			lines.append("Port %d" % Net.port)
 	_share.text = "\n".join(lines)
+	_match_line.text = "%s on %s" % [HeroDB.get_mode(Net.match_mode).get("name", ""), Maps.info(Net.match_map).name]
+	_change.visible = Net.is_host and not Net.in_match
 	var roster := []
 	for team in ["blue", "red"]:
 		roster.append("%s  ·  %d/3 players" % [team.to_upper(), Net.humans_on(team)])

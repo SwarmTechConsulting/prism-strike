@@ -6,7 +6,9 @@ extends Combatant
 ##   flank    fighters swing wide to reach a target that is out of their range
 ##   support  healers with no target stay close behind the most wounded ally
 ##   fight    hold the class range band and strafe (from the web prototype's bots.js)
-##   push     no one in sight: move to the nearest enemy
+##   push     no one in sight: play the objective (zone, core) or move to the nearest enemy
+## In objective modes, bots that are fighting still drift onto the objective
+## (game.rules.bot_goal) instead of holding wherever the fight started.
 ## Difficulty changes reaction time and aim error only, never health or damage.
 
 const RANGE_BAND := {
@@ -101,6 +103,8 @@ func _think() -> void:
 	var cls: String = hero.get("className", "fighter")
 	var band: Dictionary = RANGE_BAND.get(cls, RANGE_BAND.fighter)
 	_cover_t = maxf(0.0, _cover_t - 0.3)
+	var objective: Vector3 = game.rules.bot_goal(self) if game.rules else Vector3.INF
+	var off_objective: bool = objective != Vector3.INF and global_position.distance_to(objective) > game.rules.hold_radius()
 
 	if hp < max_hp * RETREAT_HP and buff_t <= 0.0 and aura_t <= 0.0:
 		brain = "retreat"
@@ -112,6 +116,9 @@ func _think() -> void:
 		_cover_t = 1.8
 	elif brain == "cover" and _cover_t > 0.0:
 		pass  # keep heading for the cover picked above until the timer runs out
+	elif target and off_objective and best_d > band.near:
+		brain = "fight"  # shoot on the move, but keep heading for the objective
+		_goal = objective
 	elif target:
 		if cls == "fighter" and best_d > band.far + 6.0:
 			brain = "flank"
@@ -127,6 +134,9 @@ func _think() -> void:
 				_goal = global_position + (global_position - target.global_position).normalized() * band.kite
 			else:
 				_goal = global_position
+	elif objective != Vector3.INF:
+		brain = "push"
+		_goal = objective
 	elif cls == "healer" and _support_goal() != Vector3.INF:
 		brain = "support"
 		_goal = _support_goal()

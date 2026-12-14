@@ -13,6 +13,7 @@
 #
 #   godot/tools/net_test.sh [seconds]      (GODOT=/path/to/godot to override)
 #   INVITE=1 godot/tools/net_test.sh [seconds]
+#   HOST_ARGS="--map=neon_vault --mode=payload" godot/tools/net_test.sh   (the host picks; clients follow the lobby)
 set -u
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
