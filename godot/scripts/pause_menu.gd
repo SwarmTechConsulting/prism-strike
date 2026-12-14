@@ -64,7 +64,7 @@ func open() -> void:
 	if game:
 		var p: Combatant = game.player
 		var kd := "  ·  YOU %d / %d" % [p.kills, p.deaths] if p else ""
-		_summary.text = "BLUE %d  ·  RED %d  ·  %d:%02d LEFT%s" % [game.score.blue, game.score.red, int(game.time_left) / 60, int(game.time_left) % 60, kd]
+		_summary.text = "BLUE %d  ·  RED %d  ·  %d:%02d LEFT%s" % [game.score.blue, game.score.red, int(ceil(game.time_left)) / 60, int(ceil(game.time_left)) % 60, kd]
 	UiKit.intro(_main, Vector2(-30, 0), 0.0, 0.2)
 
 
