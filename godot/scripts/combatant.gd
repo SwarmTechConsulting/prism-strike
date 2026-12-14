@@ -65,6 +65,14 @@ var crouching := false
 var kills := 0
 var deaths := 0
 var damage_dealt := 0.0
+# match stats for the match report (scripts/match_report.gd); counted on the host only
+var damage_taken := 0.0
+var healing_done := 0.0  # hero healing given to allies or self, not health packs
+var abilities_used := 0
+var ultimates_used := 0
+var headshot_kills := 0
+var joined_at := 0.0  # game.elapsed when this combatant entered the match
+var hub_id := ""  # linked web hub account, set by the Hub autoload; "" for bots and unlinked players
 var last_hit_head := false  # was the most recent hit taken a headshot (for the kill feed)
 
 var _step_t := 0.0
@@ -465,6 +473,7 @@ func use_ability() -> bool:
 		_:
 			return false
 	ability_cd = float(hero.get("ability", {}).get("cooldown", 10))
+	abilities_used += 1
 	game.play_sfx(ABILITY_SOUND.get(hero.get("ability", {}).get("kind", ""), "ability"), global_position)
 	return true
 
@@ -498,13 +507,14 @@ func use_ultimate() -> bool:
 			game.spawn_ring(global_position, color, 10.0)
 		"teamHeal":  # Aegis: Aegis Bloom, 160 heal and 60 overshield to every ally
 			for a in game.allies_of(self):
-				a.heal(160.0)
+				a.heal(160.0, self)
 				a.shield = maxf(a.shield, 60.0)
 				game.spawn_ring(a.global_position, Color("22d3a8"), 4.0)
 				game.heal_fx(a, Color("22d3a8"))
 		_:
 			return false
 	ult_charge = 0.0
+	ultimates_used += 1
 	game.ultimates_used += 1
 	game.play_sfx(ULT_SOUND.get(hero.get("ultimate", {}).get("kind", ""), "ultimate"), global_position, 2.0)
 	game.on_ultimate(self)
@@ -544,6 +554,7 @@ func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 	var to_hp := amount - absorbed
 	var dealt := absorbed + minf(to_hp, hp)
 	hp -= to_hp
+	damage_taken += dealt
 	if attacker:
 		attacker.damage_dealt += dealt
 		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
@@ -559,6 +570,8 @@ func die(killer: Combatant) -> void:
 	alive = false
 	hp = 0.0
 	deaths += 1
+	if killer and killer != self and last_hit_head:
+		killer.headshot_kills += 1
 	respawn_t = RESPAWN_TIME
 	dash_t = 0.0
 	aura_t = 0.0
@@ -623,11 +636,15 @@ func respawn(at: Vector3, facing: Vector3) -> void:
 		game.net.on_respawn(self, at, facing)
 
 
-func heal(amount: float) -> void:
+## `healer` is the hero whose ability healed; null for health packs.
+func heal(amount: float, healer: Combatant = null) -> void:
 	if amount >= 20.0 and hp < max_hp and model:
 		model.flash(Color("22d3a8"), 0.45, 0.4)
 	if game.authority:
+		var before := hp
 		hp = minf(max_hp, hp + amount)
+		if alive and is_instance_valid(healer):
+			healer.healing_done += hp - before
 
 
 ## Knockback. Online, a remote human's body moves on its owner's machine (see NetPuppet).
