@@ -12,6 +12,11 @@ extends Node3D
 ## their machine; on clients it only mirrors the host. `authority` says which.
 ## Headless online test: tools/net_test.sh (a host and a client play a match).
 
+## The host (or the solo player) emits this once per finished match with the
+## MatchReport dictionary (docs/match-result-schema.md). Telemetry and the web
+## hub both send it from here.
+signal match_reported(report: Dictionary)
+
 const BOT_NAMES := ["Vex", "Juno", "Halo", "Rook", "Pixel", "Tamsin", "Orbit", "Cobalt"]
 const HEALTH_PACK_HEAL := 75.0
 const HEALTH_PACK_RESPAWN := 15.0
@@ -38,6 +43,9 @@ var _player_hero := ""
 var net: NetMatch  # set for online matches
 var authority := true  # false on an online client: the host decides damage, score and spawns
 var lobby: LobbyPanel
+var match_id := ""  # uuid, made by the host when the match starts
+var started_at := ""  # ISO 8601 UTC
+var departed: Array = []  # match report lines for combatants who left mid-match
 
 var _autotest := false
 var _autotest_seconds := 90.0
@@ -242,6 +250,7 @@ func _build_health_packs() -> void:
 
 func start_match(hero_id: String) -> void:
 	_player_hero = hero_id
+	_begin_report()
 	menu.visible = false
 	# Role lock: each team fields one fighter, one mage and one healer.
 	var blue_bots := _role_locked_roster(hero_id)
@@ -269,6 +278,12 @@ func start_match(hero_id: String) -> void:
 	hud.set_in_match(true)
 	if player and not _autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _begin_report() -> void:
+	match_id = MatchReport.uuid4()
+	started_at = MatchReport.iso_now()
+	departed.clear()
 
 
 ## Picks a random hero for every role the team still needs.
@@ -313,6 +328,7 @@ func next_bot_name() -> String:
 
 
 func _add_combatant(c: Combatant) -> void:
+	c.joined_at = elapsed
 	add_child(c)
 	combatants.append(c)
 	c.died.connect(_on_died)
@@ -770,6 +786,10 @@ func _end_match() -> void:
 			mvp = c
 	if net and authority:
 		net.on_end()
+	if authority:
+		var report := MatchReport.build(self)
+		match_reported.emit(report)
+		Telemetry.match_finished(report)
 	if _autotest:
 		_report_and_quit()
 		return
@@ -910,6 +930,10 @@ func start_net_match(config: Dictionary) -> void:
 	score = {"blue": int(config.blue), "red": int(config.red)}
 	time_left = float(config.time_left)
 	elapsed = float(config.elapsed)
+	if authority:
+		_begin_report()
+		for c in combatants:
+			c.joined_at = elapsed
 	var packs: Array = config.get("packs", [])
 	for i in packs.size():
 		set_pack_ready(i, packs[i])
@@ -952,6 +976,8 @@ func replace_combatant(old: Combatant, slot: Dictionary) -> Combatant:
 	var at := old.global_position
 	var was_alive := old.alive
 	var respawn_in := old.respawn_t
+	if authority and state == "playing":
+		departed.append(MatchReport.player_line(self, old, old.net_id, false, true))
 	combatants.erase(old)
 	net.by_id.erase(old.net_id)
 	if old == player:
