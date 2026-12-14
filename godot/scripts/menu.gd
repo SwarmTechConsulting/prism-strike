@@ -199,7 +199,7 @@ func _build_select() -> void:
 	sub.position = Vector2(4, 66)
 
 	_stage = HeroStage.new(Vector2i(520, 560))
-	_stage.position = Vector2(300, 110)
+	_stage.position = Vector2(330, 110)
 	_select.add_child(_stage)
 
 	# info panel, right
@@ -261,6 +261,17 @@ func _build_select() -> void:
 			_refresh_difficulty(), Vector2(140, 48), 17)
 	_lock_btn = UiKit.button(right, "LOCK IN", _lock_in, Vector2(440, 72), 32, true)
 	_lock_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## Puts the online panel (host, join, LAN list, lobby) in the empty column left of
+## the hero preview. The panel shows and hides itself.
+func attach_lobby(panel: Control) -> void:
+	_select.add_child(panel)
+	panel.anchor_left = 0.0
+	panel.anchor_right = 0.0
+	panel.offset_left = 72.0
+	panel.offset_right = 72.0 + panel.custom_minimum_size.x
+	panel.offset_top = 160.0
 
 
 func _hero_card(parent: Node, id: String) -> Button:

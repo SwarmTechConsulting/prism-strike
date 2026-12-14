@@ -7,6 +7,10 @@ extends Node3D
 ## countdown -> playing (Esc pauses) -> ended (results screen).
 ## Screenshot flags: --screenshot=out.png with --screen=title|select|settings|pause|results,
 ## --hero=<id> for an in-match shot, or --view=x,y,z,tx,ty,tz for a fixed map camera.
+##
+## Online (scripts/net/): one player hosts and this node runs the real match on
+## their machine; on clients it only mirrors the host. `authority` says which.
+## Headless online test: tools/net_test.sh (a host and a client play a match).
 
 const BOT_NAMES := ["Vex", "Juno", "Halo", "Rook", "Pixel", "Tamsin", "Orbit", "Cobalt"]
 const HEALTH_PACK_HEAL := 75.0
@@ -31,6 +35,9 @@ var _sun: DirectionalLight3D
 var _orbit_t := 0.0
 var _countdown_t := 0.0
 var _player_hero := ""
+var net: NetMatch  # set for online matches
+var authority := true  # false on an online client: the host decides damage, score and spawns
+var lobby: LobbyPanel
 
 var _autotest := false
 var _autotest_seconds := 90.0
@@ -42,6 +49,12 @@ var _shot_wait := 0.0
 var _spectator: Camera3D
 var _name_idx := 0
 var _health_packs: Array[Area3D] = []
+var _leave_after := 0.0  # --leave-after=S: a headless client drops out after S seconds (drop-out test)
+var _net_time := 0.0
+var _wait_players := 0  # --wait-players=N: a headless host starts once N players have joined
+var _quitting := false
+var _net_node: NetMatch
+static var _cli_net_done := false  # --host / --join only apply to the first launch, not to scene reloads
 
 
 func _ready() -> void:
@@ -60,6 +73,10 @@ func _ready() -> void:
 			_view = arg.get_slice("=", 1).split_floats(",")
 		elif arg.begins_with("--screen="):
 			_screen = arg.get_slice("=", 1)
+		elif arg.begins_with("--leave-after="):
+			_leave_after = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--wait-players="):
+			_wait_players = int(arg.get_slice("=", 1))
 
 	_build_environment()
 	nav_region = Arena.new().build(self)
@@ -85,20 +102,44 @@ func _ready() -> void:
 	hud.build(self)
 	menu = MainMenu.new()
 	add_child(menu)
-	menu.play_requested.connect(start_match)
+	menu.play_requested.connect(_on_hero_chosen)
 	pause_menu = PauseMenu.new()
 	pause_menu.game = self
 	add_child(pause_menu)
-	pause_menu.leave_requested.connect(func(): _reload(""))
+	pause_menu.leave_requested.connect(_leave_to_menu)
 	results = ResultsScreen.new()
 	add_child(results)
-	results.play_again.connect(func(): _reload(_player_hero))
-	results.change_hero.connect(func(): _reload("", "select"))
-	results.main_menu.connect(func(): _reload(""))
+	results.play_again.connect(_on_restart)
+	results.change_hero.connect(func():
+		if Net.active:
+			_on_restart()
+		else:
+			_reload("", "select"))
+	results.main_menu.connect(_leave_to_menu)
 	if _view.size() == 6:
 		hud.visible = false
 		menu.visible = false
 
+	_net_node = NetMatch.new()
+	_net_node.name = "NetMatch"  # same node path on every peer, so its RPCs line up
+	add_child(_net_node)
+	lobby = LobbyPanel.new()
+	lobby.build(self)
+	menu.attach_lobby(lobby)
+	Net.match_starting.connect(start_net_match)
+	if _view.size() == 6:
+		lobby.visible = false
+
+	if not _cli_net_done:
+		_cli_net_done = true
+		_apply_net_args()
+	if Net.active:
+		# online lobby: pick a hero and wait for the host to start
+		if _start_hero != "" or _autotest:
+			Net.set_hero(_start_hero if _start_hero != "" else HeroDB.PLAYABLE.pick_random())
+		Audio.play_music("menu")
+		menu.show_screen("select")
+		return
 	if _autotest:
 		menu.visible = false
 		start_match("")
@@ -127,6 +168,42 @@ func _apply_graphics() -> void:
 	Settings.apply_graphics(get_viewport(), _env, _sun)
 	if player and player.camera:
 		player.camera.fov = Settings.fov
+
+
+## --host[=port], --join=address[:port], --name=Name
+func _apply_net_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--name="):
+			Net.my_name = arg.get_slice("=", 1)
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--host" or arg.begins_with("--host="):
+			Net.host_game(int(arg.get_slice("=", 1)) if "=" in arg else Net.DEFAULT_PORT)
+		elif arg.begins_with("--join="):
+			var target := arg.get_slice("=", 1)
+			Net.join_game(target.get_slice(":", 0), int(target.get_slice(":", 1)) if ":" in target else Net.DEFAULT_PORT)
+
+
+func _on_hero_chosen(hero_id: String) -> void:
+	if Net.active:
+		Net.set_hero(hero_id)
+	else:
+		start_match(hero_id)
+
+
+func _on_restart() -> void:
+	if not Net.active:
+		_reload(_player_hero)
+	elif Net.is_host:
+		Net.back_to_lobby()
+	else:
+		Net._set_status("Waiting for the host to start the next match…")
+
+
+## Leave match or main menu: offline reloads to the title; online also leaves the session.
+func _leave_to_menu() -> void:
+	if Net.active:
+		Net.leave()
+	_reload("")
 
 
 # ------------------------------------------------------------------ setup
@@ -224,11 +301,15 @@ func allies_of(c: Combatant) -> Array[Combatant]:
 
 func _add_bot(hero_id: String, team: String) -> void:
 	var b := Bot.new()
-	b.setup(self, hero_id, team, BOT_NAMES[_name_idx % BOT_NAMES.size()])
+	b.setup(self, hero_id, team, next_bot_name())
 	if not _autotest:
 		b.difficulty = Settings.bot_difficulty
-	_name_idx += 1
 	_add_combatant(b)
+
+
+func next_bot_name() -> String:
+	_name_idx += 1
+	return BOT_NAMES[(_name_idx - 1) % BOT_NAMES.size()]
 
 
 func _add_combatant(c: Combatant) -> void:
@@ -255,6 +336,15 @@ func _physics_process(delta: float) -> void:
 	if state != "playing":
 		return
 	elapsed += delta
+	if not authority:
+		# online client: the host owns respawns, the clock and the end of the match
+		_net_time += delta
+		if _leave_after > 0.0 and _net_time >= _leave_after:
+			_leave_early()
+		elif _autotest and _net_time > _autotest_seconds + 60.0:
+			push_error("No result from the host")
+			_report_and_quit()
+		return
 	if mode.get("duration", 0) > 0:
 		time_left = maxf(0.0, time_left - delta)
 	for c in combatants:
@@ -325,22 +415,33 @@ func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, l
 	if fx_enabled and amount > 0.5:
 		Vfx.body_hit(self, victim.global_position + Vector3(0, 1.55 if head else 1.1, 0), Color(victim.hero.get("glow", "#ffffff")), head)
 	if attacker and attacker == player:
-		hud.hit_marker(head, lethal)
-		if Settings.damage_numbers:
-			_damage_number(victim.global_position + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
-		play_ui("kill" if lethal else ("headshot" if head else "hit"))
+		local_hit_feedback(victim.global_position, amount, head, lethal)
 	if victim == player:
-		hud.hurt(amount, attacker.global_position if attacker else victim.global_position)
-		play_ui("hurt")
+		local_hurt_feedback(amount, attacker.global_position if attacker else victim.global_position)
+	if net:
+		net.on_hit(attacker, victim, amount, head, lethal)
+
+
+func local_hit_feedback(victim_pos: Vector3, amount: float, head: bool, lethal: bool) -> void:
+	hud.hit_marker(head, lethal)
+	if Settings.damage_numbers:
+		_damage_number(victim_pos + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
+	play_ui("kill" if lethal else ("headshot" if head else "hit"))
+
+
+func local_hurt_feedback(amount: float, from: Vector3) -> void:
+	hud.hurt(amount, from)
+	play_ui("hurt")
 
 
 func _on_died(victim: Combatant, killer: Combatant) -> void:
 	var weapon_name := "the drop"
 	if killer and killer != victim:
-		killer.kills += 1
 		weapon_name = killer.weapon.get("name", "")
-		if killer.team != victim.team:
-			score[killer.team] += 1
+		if authority:  # online clients get kills and score from host snapshots
+			killer.kills += 1
+			if killer.team != victim.team:
+				score[killer.team] += 1
 	hud.feed(killer if killer != victim else null, victim, weapon_name, victim.last_hit_head)
 	if killer == player and victim != player:
 		hud.elimination(victim, victim.last_hit_head)
@@ -369,6 +470,8 @@ func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow
 	spawn_ring(Vector3(at.x, 0.0, at.z), Color(owner_c.hero.get("color", "#ffffff")), radius * 2.1)
 	if fx_enabled:
 		Vfx.explosion(self, at, Color(owner_c.hero.get("color", "#ffffff")), radius)
+	if net and authority:
+		net.fx("boom", [at, Color(owner_c.hero.get("color", "#ffffff")), radius])
 	play_sfx("explosion", at, 0.0, true)
 
 
@@ -376,6 +479,8 @@ func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: flo
 	var p := Projectile.new()
 	add_child(p)
 	p.setup(self, owner_c, at, vel, damage, radius, homing, gravity, size)
+	if net:
+		net.register_entity(p, "proj", owner_c, [at, vel, damage, radius, homing, gravity, size])
 
 
 func spawn_barrage(owner_c: Combatant, center: Vector3, count: int, damage: float) -> void:
@@ -390,18 +495,24 @@ func spawn_heal_field(owner_c: Combatant, at: Vector3) -> void:
 	var f := HealField.new()
 	add_child(f)
 	f.setup(self, owner_c, at)
+	if net:
+		net.register_entity(f, "field", owner_c, [at])
 
 
 func spawn_mine(owner_c: Combatant, at: Vector3) -> void:
 	var m := SnareMine.new()
 	add_child(m)
 	m.setup(self, owner_c, at)
+	if net:
+		net.register_entity(m, "mine", owner_c, [at])
 
 
 func spawn_turret(owner_c: Combatant, at: Vector3) -> void:
 	var d := WispDrone.new()
 	add_child(d)
 	d.setup(self, owner_c, at + Vector3(0, 1.15, 0), true)
+	if net:
+		net.register_entity(d, "drone", owner_c, [at + Vector3(0, 1.15, 0), true])
 
 
 func cast_beam(owner_c: Combatant, origin: Vector3, dir: Vector3, damage: float) -> void:
@@ -418,16 +529,19 @@ func cast_beam(owner_c: Combatant, origin: Vector3, dir: Vector3, damage: float)
 			continue
 		if (origin + dir * t).distance_to(centre) < 2.4:
 			e.take_damage(damage, owner_c, false)
-	if fx_enabled:
-		Vfx.beam(self, origin - Vector3(0, 0.3, 0) + dir * 0.8, end, Color(owner_c.hero.get("glow", "#ffffff")))
-	else:
-		_spawn_line(origin - Vector3(0, 0.3, 0), end, Color(owner_c.hero.get("glow", "#ffffff")), 0.35, 0.5)
+	var beam_color := Color(owner_c.hero.get("glow", "#ffffff"))
+	play_fx("beam", [origin - Vector3(0, 0.3, 0) + dir * 0.8, end, beam_color])
+	if net and authority:
+		net.fx("beam", [origin - Vector3(0, 0.3, 0) + dir * 0.8, end, beam_color])
 
 
 func spawn_drone(owner_c: Combatant, forward: Vector3) -> void:
 	var d := WispDrone.new()
 	add_child(d)
-	d.setup(self, owner_c, owner_c.global_position + Vector3(0, 1.9, 0) + forward * 1.8)
+	var at := owner_c.global_position + Vector3(0, 1.9, 0) + forward * 1.8
+	d.setup(self, owner_c, at)
+	if net:
+		net.register_entity(d, "drone", owner_c, [at, false])
 
 
 ## The nearest health pack that is ready, or Vector3.INF if none are.
@@ -444,7 +558,7 @@ func nearest_health_pack(from: Vector3) -> Vector3:
 
 
 func _on_health_pack(body: Node3D, area: Area3D, mesh: MeshInstance3D) -> void:
-	if not (body is Combatant) or not area.get_meta("ready"):
+	if not authority or not (body is Combatant) or not area.get_meta("ready"):
 		return
 	var c := body as Combatant
 	if not c.alive or c.hp >= c.max_hp:
@@ -453,11 +567,23 @@ func _on_health_pack(body: Node3D, area: Area3D, mesh: MeshInstance3D) -> void:
 	play_sfx("pickup", area.global_position, 2.0)
 	if c == player:
 		play_ui("heal")
-	area.set_meta("ready", false)
-	mesh.visible = false
+	var index := _health_packs.find(area)
+	set_pack_ready(index, false)
 	get_tree().create_timer(HEALTH_PACK_RESPAWN).timeout.connect(func():
-		area.set_meta("ready", true)
-		mesh.visible = true)
+		if is_instance_valid(area):
+			set_pack_ready(index, true))
+
+
+func set_pack_ready(index: int, ready: bool) -> void:
+	if index < 0 or index >= _health_packs.size():
+		return
+	var area := _health_packs[index]
+	area.set_meta("ready", ready)
+	for ch in area.get_children():
+		if ch is MeshInstance3D:
+			ch.visible = ready
+	if net and authority and state == "playing":
+		net.on_pack(index, ready)
 
 
 # ------------------------------------------------------------------ effects
@@ -467,8 +593,15 @@ var _headless := DisplayServer.get_name() == "headless"  # no audio device in CI
 
 
 ## Positional sound with a little pitch variation so repeats don't sound robotic.
-## `loud` sounds (guns, explosions) carry further.
-func play_sfx(sound: String, at: Vector3, volume_db := 0.0, loud := false) -> void:
+## `loud` sounds (guns, explosions) carry further. Online, the host forwards it to clients.
+func play_sfx(sound: String, at: Vector3, volume_db := 0.0, loud := false, exclude_peer := 0) -> void:
+	if net and authority:
+		net.fx("sfx", [sound, at, volume_db, loud], exclude_peer)
+	play_sfx_local(sound, at, volume_db, loud)
+
+
+## Same, but never sent to online clients (footsteps and other sounds each peer makes itself).
+func play_sfx_local(sound: String, at: Vector3, volume_db := 0.0, loud := false) -> void:
 	if _voices >= MAX_VOICES or _headless:
 		return
 	if not loud and _listener_distance(at) > 45.0:
@@ -509,7 +642,7 @@ func muzzle_fx(c: Combatant, at: Vector3, dir: Vector3, color: Color) -> void:
 func impact_fx(at: Vector3, normal: Vector3, color: Color) -> void:
 	if fx_enabled and _listener_distance(at) < 60.0:
 		Vfx.impact(self, at, normal, color)
-		play_sfx("impact", at, -10.0)
+		play_sfx_local("impact", at, -10.0)
 
 
 func trail_fx(c: Combatant, color: Color, life: float) -> void:
@@ -568,11 +701,18 @@ func _damage_number(at: Vector3, amount: float, head: bool) -> void:
 	tw.chain().tween_callback(l.queue_free)
 
 
-func spawn_tracer(from: Vector3, to: Vector3, color: Color) -> void:
-	_spawn_line(from, to, color, 0.03, 0.12)
+func spawn_tracer(from: Vector3, to: Vector3, color: Color, exclude_peer := 0) -> void:
+	if net and authority:
+		net.fx("line", [from, to, color, 0.03, 0.12], exclude_peer)
+	if not _headless:
+		_spawn_line(from, to, color, 0.03, 0.12)
 
 
 func spawn_ring(at: Vector3, color: Color, radius: float) -> void:
+	if net and authority:
+		net.fx("ring", [at, color, radius])
+	if _headless:
+		return
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.9
@@ -628,10 +768,13 @@ func _end_match() -> void:
 	for c in combatants:
 		if c.kills > mvp.kills or (c.kills == mvp.kills and c.damage_dealt > mvp.damage_dealt):
 			mvp = c
+	if net and authority:
+		net.on_end()
 	if _autotest:
 		_report_and_quit()
 		return
-	var outcome := "draw" if winner == "draw" else ("victory" if winner == "blue" else "defeat")
+	var my_team := player.team if player else "blue"
+	var outcome := "draw" if winner == "draw" else ("victory" if winner == my_team else "defeat")
 	hud.set_in_match(false)
 	Audio.play_music("")
 	Audio.ui(outcome if outcome != "draw" else "defeat")
@@ -641,7 +784,16 @@ func _end_match() -> void:
 		_shot_wait = 0.0
 
 
+## Online client: the host's _end message arrived.
+func end_match_from_host() -> void:
+	if state == "playing":
+		_end_match()
+
+
 func _report_and_quit() -> void:
+	if _quitting:
+		return
+	_quitting = true
 	var polys := nav_region.navigation_mesh.get_polygon_count()
 	var total_kills := 0
 	var total_damage := 0.0
@@ -651,9 +803,224 @@ func _report_and_quit() -> void:
 		total_damage += c.damage_dealt
 		print("AUTOTEST %s team=%s hero=%s kills=%d deaths=%d damage=%d pos=%s" % [c.display_name, c.team, c.hero.get("id", ""), c.kills, c.deaths, int(c.damage_dealt), c.global_position.snapped(Vector3.ONE * 0.1)])
 	var ok := polys > 0 and total_kills > 0 and total_damage > 0.0
+	if net:
+		ok = _report_net() and ok
+		await get_tree().create_timer(1.0).timeout  # let the last reliable messages reach the other side
 	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
 	Sfx.clear()
+	Net.leave()
 	get_tree().quit(0 if ok else 1)
+
+
+## Drop-in/drop-out test: this client joined mid-match; check it got the match, then leave.
+func _leave_early() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	var ok := net.snapshots_received > 60 and player != null and combatants.size() == 6
+	print("AUTOTEST NET late_client snapshots=%d combatants=%d hero=%s team=%s" % [net.snapshots_received, combatants.size(), player.hero.get("id", "") if player else "-", player.team if player else "-"])
+	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
+	state = "ended"
+	Net.leave()
+	await get_tree().create_timer(0.5).timeout
+	get_tree().quit(0 if ok else 1)
+
+
+## Extra checks for the online test. Each side checks what only it can see.
+func _report_net() -> bool:
+	var humans := combatants.filter(func(c): return c.is_player)
+	print("AUTOTEST NET role=%s humans=%d snapshots=%d remote_shots=%d remote_abilities=%d entities_seen=%d corrections=%d late_joins=%d drops=%d" % [
+		"host" if authority else "client", humans.size(), net.snapshots_received, net.remote_shots, net.remote_abilities, net.entities_seen, net.corrections, net.late_joins, net.drops])
+	if authority:
+		var remote := combatants.filter(func(c): return c is NetPuppet)
+		var remote_damage := 0.0
+		for c in remote:
+			remote_damage += c.damage_dealt
+		print("AUTOTEST NET remote_players=%d remote_damage=%d" % [remote.size(), int(remote_damage)])
+		# a client joined, its shots reached the host, and lag-compensated hits landed
+		return remote.size() >= 1 and net.remote_shots > 0 and remote_damage > 0.0
+	print("AUTOTEST NET final_blue=%s final_red=%s my_damage=%d" % [net.final_result.get("blue", "?"), net.final_result.get("red", "?"), int(player.damage_dealt) if player else -1])
+	# snapshots flowed, the host's result arrived, and the host credited this client's damage
+	return net.snapshots_received > 100 and not net.final_result.is_empty() and player != null and player.damage_dealt > 0.0
+
+
+# ------------------------------------------------------------------ online match
+## Host: turns the lobby into a match config. Humans keep their team and hero;
+## bots fill each team to three, covering the roles the humans left open.
+func build_net_config(lobby_players: Dictionary) -> Dictionary:
+	var slots := []
+	for team in ["blue", "red"]:
+		var peers: Array = lobby_players.keys().filter(func(p): return lobby_players[p].team == team)
+		peers.sort()
+		var classes: Array[String] = []
+		for p in peers:
+			var h: String = lobby_players[p].hero
+			if h == "":
+				h = _pick_hero_for(classes)
+			classes.append(HeroDB.get_hero(h).get("className", ""))
+			slots.append({"id": slots.size(), "team": team, "hero": h, "name": lobby_players[p].name, "peer": p})
+		for i in Net.TEAM_SIZE - peers.size():
+			var h := _pick_hero_for(classes)
+			classes.append(HeroDB.get_hero(h).get("className", ""))
+			slots.append({"id": slots.size(), "team": team, "hero": h, "name": next_bot_name(), "peer": 0})
+	for slot in slots:
+		slot.pos = spawn_point(slot.team)
+		slot.alive = true
+	return {"slots": slots, "blue": 0, "red": 0, "time_left": float(mode.get("duration", 300)), "elapsed": 0.0, "packs": []}
+
+
+## A hero for the first role the team does not have yet, or any hero once all three are covered.
+func _pick_hero_for(taken_classes: Array[String]) -> String:
+	var options: Array = []
+	for cls in ["fighter", "mage", "healer"]:
+		if not taken_classes.has(cls):
+			options = HeroDB.heroes.values().filter(func(h): return h.get("className", "") == cls)
+			break
+	if options.is_empty():
+		options = HeroDB.heroes.values().filter(func(h): return HeroDB.PLAYABLE.has(h.get("id", "")))
+	return options.pick_random().get("id", "bulwark")
+
+
+## Host: the match as it stands, for a player joining mid-match.
+func current_net_config() -> Dictionary:
+	var slots := []
+	for c in combatants:
+		slots.append({"id": c.net_id, "team": c.team, "hero": c.hero.get("id", ""), "name": c.display_name,
+			"peer": net.peer_of(c), "pos": c.global_position, "alive": c.alive})
+	var packs := []
+	for a in _health_packs:
+		packs.append(a.get_meta("ready"))
+	return {"slots": slots, "blue": score.blue, "red": score.red, "time_left": time_left, "elapsed": elapsed, "packs": packs}
+
+
+## Every peer: build the match the host described.
+func start_net_match(config: Dictionary) -> void:
+	if state == "playing":
+		return
+	net = _net_node
+	authority = Net.is_host
+	net.begin(self)
+	net.suppress = true
+	for slot in config.slots:
+		var c := _spawn_slot(slot)
+		if not slot.get("alive", true):
+			c.hide_dead(Combatant.RESPAWN_TIME)
+		net.next_id = maxi(net.next_id, int(slot.id) + 1)
+	net.suppress = false
+	score = {"blue": int(config.blue), "red": int(config.red)}
+	time_left = float(config.time_left)
+	elapsed = float(config.elapsed)
+	var packs: Array = config.get("packs", [])
+	for i in packs.size():
+		set_pack_ready(i, packs[i])
+	state = "playing"  # online matches skip the countdown: peers join at different moments
+	menu.visible = false
+	Audio.play_music("match")
+	hud.set_in_match(true)
+	lobby.visible = false
+	if player and _autotest:
+		player.autopilot = Autopilot.new(player)
+	elif player:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _spawn_slot(slot: Dictionary) -> Combatant:
+	var c: Combatant
+	var peer := int(slot.peer)
+	if peer == Net.my_id():
+		player = Player.new()
+		c = player
+		c.setup(self, slot.hero, slot.team, slot.name)
+	elif peer == 0 and authority:
+		c = Bot.new()
+		c.setup(self, slot.hero, slot.team, slot.name)
+	else:
+		var np := NetPuppet.new()
+		np.setup_puppet(self, slot.hero, slot.team, slot.name, peer, authority)
+		c = np
+	c.net_id = int(slot.id)
+	_add_combatant(c)
+	net.by_id[c.net_id] = c
+	var at: Vector3 = slot.get("pos", spawn_point(c.team))
+	c.respawn(at, (Vector3(0, at.y, 0) - at).normalized())
+	c.spawn_guard_t = 0.0
+	return c
+
+
+## Swaps one combatant for another in the same slot (drop-in and drop-out).
+func replace_combatant(old: Combatant, slot: Dictionary) -> Combatant:
+	var at := old.global_position
+	var was_alive := old.alive
+	var respawn_in := old.respawn_t
+	combatants.erase(old)
+	net.by_id.erase(old.net_id)
+	if old == player:
+		player = null
+	old.queue_free()
+	net.suppress = true
+	slot.pos = at
+	var c := _spawn_slot(slot)
+	net.suppress = false
+	if not was_alive:
+		c.hide_dead(respawn_in)
+	# drones, mines and projectiles keep working for whoever holds the slot now
+	for n in get_children():
+		if n is Bot and n.target == old:
+			n.target = null
+		elif "owner_c" in n and n.owner_c == old:
+			n.owner_c = c
+	return c
+
+
+## Online client: a visual-only copy of a host entity (projectile, drone, mine, heal field).
+func spawn_entity_puppet(kind: String, owner_c: Combatant, args: Array) -> Node:
+	var n: Node
+	match kind:
+		"proj":
+			var p := Projectile.new()
+			p.puppet = true
+			add_child(p)
+			p.setup(self, owner_c, args[0], args[1], args[2], args[3], args[4], args[5], args[6])
+			n = p
+		"drone":
+			var d := WispDrone.new()
+			d.puppet = true
+			add_child(d)
+			d.setup(self, owner_c, args[0], args[1])
+			n = d
+		"mine":
+			var m := SnareMine.new()
+			m.puppet = true
+			add_child(m)
+			m.setup(self, owner_c, args[0])
+			n = m
+		"field":
+			var f := HealField.new()
+			f.puppet = true
+			add_child(f)
+			f.setup(self, owner_c, args[0])
+			n = f
+	return n
+
+
+## Online client: a cosmetic event from the host.
+func play_fx(kind: String, args: Array) -> void:
+	match kind:
+		"line":
+			if not _headless:
+				_spawn_line(args[0], args[1], args[2], args[3], args[4])
+		"ring":
+			spawn_ring(args[0], args[1], args[2])
+		"sfx":
+			play_sfx_local(args[0], args[1], args[2] if args.size() > 2 else 0.0, args[3] if args.size() > 3 else false)
+		"beam":
+			if fx_enabled:
+				Vfx.beam(self, args[0], args[1], args[2])
+			elif not _headless:
+				_spawn_line(args[0], args[1], args[2], 0.35, 0.5)
+		"boom":
+			if fx_enabled:
+				Vfx.explosion(self, args[0], args[1], args[2])
 
 
 func _take_screenshot() -> void:

@@ -10,6 +10,7 @@ var game: Node
 var team := "blue"
 var life := LIFE
 var _mat: StandardMaterial3D
+var puppet := false  # online client copy: the host does the healing
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3) -> void:
@@ -39,7 +40,7 @@ func _physics_process(delta: float) -> void:
 	life -= delta
 	_mat.albedo_color.a = 0.25 * maxf(0.0, life / LIFE)
 	for c in game.combatants:
-		if c.alive and c.team == team and c.global_position.distance_to(global_position) <= RADIUS:
+		if not puppet and c.alive and c.team == team and c.global_position.distance_to(global_position) <= RADIUS:
 			c.heal(HEAL_PER_SECOND * delta)
 	if life <= 0.0:
 		queue_free()

@@ -17,6 +17,7 @@ var _recoil := 0.0  # vertical climb that recovers while not firing
 var _yaw_kick := 0.0
 var _killer: Combatant
 var _death_t := 0.0
+var autopilot: Autopilot  # set by headless tests; drives the same inputs a person would
 
 ## Recoil per weapon type: [vertical climb per shot, camera kick, sideways wobble]
 const RECOIL := {
@@ -67,6 +68,21 @@ func _physics_process(delta: float) -> void:
 	tick_timers(delta)
 	if not alive:
 		_death_cam(delta)
+		return
+
+	if autopilot:
+		var a := autopilot.think(delta)
+		aiming = false
+		move_with(a.wish, false, false, false, delta)
+		if a.fire and can_fire():
+			fire()
+		elif ammo <= 0:
+			start_reload()
+		if a.ability:
+			use_ability()
+		if a.ultimate:
+			use_ultimate()
+		_update_camera(delta, a.wish)
 		return
 
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED

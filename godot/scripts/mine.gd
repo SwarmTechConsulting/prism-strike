@@ -14,6 +14,7 @@ var owner_c: Combatant
 var arm_t := ARM_TIME
 var life := LIFE
 var _t := 0.0
+var puppet := false  # online client copy: the host triggers it
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3) -> void:
@@ -58,8 +59,8 @@ func _physics_process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
-	if arm_t > 0.0:
-		if arm_t - delta <= 0.0:
+	if arm_t > 0.0 or puppet:
+		if arm_t > 0.0 and arm_t - delta <= 0.0:
 			game.play_sfx("countdown", global_position, -14.0)
 		return
 	for e in game.enemies_of(owner_c):

@@ -34,7 +34,8 @@ func _ready() -> void:
 	col.position = Vector2(96, 150)
 	col.add_theme_constant_override("separation", 14)
 	_main.add_child(col)
-	UiKit.label(col, "PAUSED", 72, UiKit.PEARL, "display")
+	var title := UiKit.label(col, "PAUSED", 72, UiKit.PEARL, "display")
+	visibility_changed.connect(func(): title.text = "MENU" if Net.active else "PAUSED")
 	_summary = UiKit.label(col, "", 20, UiKit.CYAN, "display_semi")
 	UiKit.spacer(col, 18)
 	UiKit.button(col, "RESUME", close, Vector2(340, 64), 26, true)
@@ -58,7 +59,8 @@ func open() -> void:
 	visible = true
 	_main.visible = true
 	_settings.visible = false
-	get_tree().paused = true
+	# offline the whole match stops; online the match keeps running for everyone else
+	get_tree().paused = not Net.active
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Audio.ui("ui_back")
 	if game:

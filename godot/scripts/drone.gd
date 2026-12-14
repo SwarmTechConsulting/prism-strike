@@ -15,6 +15,7 @@ var life := 12.0
 var fire_cd := 0.8
 var _home := Vector3.ZERO
 var _t := 0.0
+var puppet := false  # online client copy: hovers; the host fires its shots
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> void:
@@ -77,7 +78,7 @@ func _physics_process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
-	if fire_cd > 0.0:
+	if fire_cd > 0.0 or puppet:
 		return
 	var best: Combatant = null
 	var best_d := RANGE
