@@ -20,6 +20,7 @@ const SLIDE_TIME := 0.75
 const DASH_SPEED := 26.0
 const DASH_TIME := 0.22
 const ULT_PER_DAMAGE := 0.38
+const ULT_PER_HEAL := 0.27  # healing charges the ultimate a little slower than damage
 const HEAD_HEIGHT := 1.45
 const HEADSHOT_MULT := 1.5
 const RESPAWN_TIME := 3.0
@@ -68,6 +69,7 @@ var damage_dealt := 0.0
 # match stats for the match report (scripts/match_report.gd); counted on the host only
 var damage_taken := 0.0
 var healing_done := 0.0  # hero healing given to allies or self, not health packs
+var damage_by := {"weapon": 0.0, "ability": 0.0, "ultimate": 0.0}  # damage dealt, split by source
 var abilities_used := 0
 var ultimates_used := 0
 var headshot_kills := 0
@@ -407,7 +409,7 @@ func resolve_shot(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float
 			var dmg := base_damage * _falloff(origin.distance_to(end), weapon_range)
 			if head:
 				dmg *= HEADSHOT_MULT
-			victim.take_damage(dmg, self, head)
+			victim.take_damage(dmg, self, head, "weapon")
 		if i == 0 or pellets <= 3:
 			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color, exclude_peer)
 
@@ -459,13 +461,14 @@ func use_ability() -> bool:
 			for e in game.enemies_of(self):
 				var off: Vector3 = e.global_position - global_position
 				if off.length() < 7.0 and game.has_line_of_sight(global_position + Vector3.UP, e.global_position + Vector3.UP):
-					e.take_damage(45.0, self, false)
+					e.take_damage(45.0, self, false, "ability")
 					off.y = 0
 					e.add_impulse(off.normalized() * 14.0 + Vector3(0, 5.0, 0))
 			game.spawn_ring(global_position, color, 9.0)
 			game.burst_fx(global_position + Vector3(0, 0.3, 0), color, 6.0)
-		"orb":  # Cinder: Seeker Orb, slow homing burst for 55
-			game.spawn_projectile(self, aim_origin() + aim_direction(), aim_direction() * 30.0, 55.0, 4.5, true, 0.0)
+		"orb":  # Cinder: Seeker Orb, slow homing burst
+			var orb_dmg := float(hero.get("ability", {}).get("damage", 55))
+			game.spawn_projectile(self, aim_origin() + aim_direction(), aim_direction() * 30.0, orb_dmg, 4.5, true, 0.0)
 		"healField":  # Aegis: Bloom Field, 12 per second for 5 s in 9 m
 			game.spawn_heal_field(self, global_position)
 		"mine":  # Gearwork: Snare Mine, 70 and a slow
@@ -497,8 +500,8 @@ func use_ultimate() -> bool:
 			aura_t = 5.0
 			_aura_tick = 0.0
 			game.aura_fx(self, color, 5.0)
-		"barrage":  # Cinder: Meteor Chorus, ten meteors for 70 each
-			game.spawn_barrage(self, ult_aim_point(), 10, 70.0)
+		"barrage":  # Cinder: Meteor Chorus, ten meteors
+			game.spawn_barrage(self, ult_aim_point(), 10, float(hero.get("ultimate", {}).get("damage", 70)))
 		"turret":  # Gearwork: Cogstorm Turret, plus 40 shield to nearby allies
 			game.spawn_turret(self, global_position + flat_forward() * 1.5)
 			for a in game.allies_of(self):
@@ -526,8 +529,10 @@ func ult_aim_point() -> Vector3:
 	var origin := aim_origin()
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + aim_direction() * 60.0, WORLD_MASK)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var p: Vector3 = hit.position if not hit.is_empty() else origin + aim_direction() * 25.0
-	p.y = 0.0
+	if not hit.is_empty():
+		return hit.position
+	var p: Vector3 = origin + aim_direction() * 25.0
+	p.y = global_position.y
 	return p
 
 
@@ -537,11 +542,12 @@ func _dash_contacts() -> void:
 			continue
 		if e.global_position.distance_to(global_position) < 2.3:
 			dash_hits.append(e)
-			e.take_damage(45.0, self, false)
+			e.take_damage(45.0, self, false, "ability")
 
 
 # ------------------------------------------------------------------ health
-func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
+## `source` is weapon, ability or ultimate, for the match report's damage split.
+func take_damage(amount: float, attacker: Combatant, head: bool, source := "weapon") -> void:
 	if not game.authority:
 		return  # online clients only show damage; the host decides it
 	if not alive or spawn_guard_t > 0.0:
@@ -557,7 +563,9 @@ func take_damage(amount: float, attacker: Combatant, head: bool) -> void:
 	damage_taken += dealt
 	if attacker:
 		attacker.damage_dealt += dealt
-		attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
+		attacker.damage_by[source] = attacker.damage_by.get(source, 0.0) + dealt
+		if source != "ultimate":  # an ultimate's own damage never refills the ultimate
+			attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
 	var lethal := hp <= 0.0
 	if model and not lethal:
 		model.on_hit(dealt >= 30.0 or head)
@@ -645,6 +653,8 @@ func heal(amount: float, healer: Combatant = null) -> void:
 		hp = minf(max_hp, hp + amount)
 		if alive and is_instance_valid(healer):
 			healer.healing_done += hp - before
+			# healing charges the ultimate too, so healers aren't left on half the ult rate of everyone else
+			healer.ult_charge = minf(100.0, healer.ult_charge + (hp - before) * ULT_PER_HEAL)
 
 
 ## Knockback. Online, a remote human's body moves on its owner's machine (see NetPuppet).
