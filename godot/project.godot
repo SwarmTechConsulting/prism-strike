@@ -7,7 +7,7 @@ config_version=5
 
 config/name="PrismStrike"
 config/description="3v3 hero arena shooter with bot backfill."
-config/version="0.5.0"
+config/version="0.6.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 

@@ -4,7 +4,7 @@ import { getHero } from "@/lib/game/heroes";
 const NUM = new Intl.NumberFormat("en-GB");
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 
-const MODE_NAMES = { tdm: "Respawn Clash", elim: "Elimination", control: "Prism Control" };
+const MODE_NAMES = { tdm: "Respawn Clash", elim: "Elimination", control: "Prism Control", payload: "Prism Escort" };
 
 export const fmtNum = (n) => NUM.format(Math.round(n || 0));
 export const fmtDec = (n, digits = 1) => (Number.isFinite(n) ? n.toFixed(digits) : "0");

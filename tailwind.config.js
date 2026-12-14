@@ -68,7 +68,9 @@ export default {
   			heading: ['var(--font-heading)'],
   			body: ['var(--font-body)'],
   			display: ['var(--font-display)'],
-  			mono: ['var(--font-mono)']
+  			mono: ['var(--font-mono)'],
+  			game: ['Oxanium', 'var(--font-display)'],
+  			gamebody: ['Rajdhani', 'var(--font-body)']
   		},
   		keyframes: {
   			'accordion-down': {
