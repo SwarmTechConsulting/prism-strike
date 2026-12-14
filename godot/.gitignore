@@ -3,3 +3,4 @@
 export/
 # telemetry keys: CI writes this from repository secrets; see docs/telemetry.md
 telemetry.cfg
+addons/webrtc_native/

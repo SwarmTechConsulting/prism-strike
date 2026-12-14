@@ -180,7 +180,7 @@ func _apply_graphics() -> void:
 		player.camera.fov = Settings.fov
 
 
-## --host[=port], --join=address[:port], --name=Name
+## --host[=port], --join=address[:port], --invite-host, --invite-join=CODE, --name=Name
 func _apply_net_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--name="):
@@ -188,6 +188,10 @@ func _apply_net_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--host" or arg.begins_with("--host="):
 			Net.host_game(int(arg.get_slice("=", 1)) if "=" in arg else Net.DEFAULT_PORT)
+		elif arg == "--invite-host":
+			Net.host_invite()
+		elif arg.begins_with("--invite-join="):
+			Net.join_invite(arg.get_slice("=", 1))
 		elif arg.begins_with("--join="):
 			var target := arg.get_slice("=", 1)
 			Net.join_game(target.get_slice(":", 0), int(target.get_slice(":", 1)) if ":" in target else Net.DEFAULT_PORT)

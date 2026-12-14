@@ -49,6 +49,13 @@ Known limit: the host's game is trusted for the numbers and for which hub ids to
 part, as with any player-hosted game. Good enough among friends; a dedicated server
 would be the fix if ranked play ever matters.
 
+## Invite codes
+
+Five more endpoints (`invite-create`, `invite-join`, `invite-poll`, `invite-send`,
+`invite-close`) let friends join a player-hosted game by a short code, with WebRTC
+connection details swapped through the hub. They need no hub account. See
+[invite-codes.md](invite-codes.md).
+
 ## Settings and flags
 
 - Hub URL: `--hub-url=<url>`, env `PRISMSTRIKE_HUB_URL`, or `url` under `[hub]` in
