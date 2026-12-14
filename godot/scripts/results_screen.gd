@@ -43,7 +43,7 @@ func show_results(game: Node, outcome: String, mvp: Combatant) -> void:
 	banner.add_child(stripe)
 	var title := UiKit.label(banner, outcome.to_upper(), 104, accent, "display", HORIZONTAL_ALIGNMENT_CENTER)
 	title.size = Vector2(1000, 120)
-	title.position = Vector2(-500, -8)
+	title.position = Vector2(-500, 2)
 	title.pivot_offset = Vector2(500, 60)
 	var sub := UiKit.label(banner, "", 24, UiKit.PEARL, "display_semi", HORIZONTAL_ALIGNMENT_CENTER)
 	sub.size = Vector2(1000, 30)
@@ -64,16 +64,16 @@ func show_results(game: Node, outcome: String, mvp: Combatant) -> void:
 	var mvp_box := Control.new()
 	mvp_box.position = Vector2(60, 220)
 	_root.add_child(mvp_box)
-	var stage := HeroStage.new(Vector2i(380, 470))
+	var stage := HeroStage.new(Vector2i(380, 420))
 	stage.spin = false
 	mvp_box.add_child(stage)
 	stage.show_hero(mvp.hero.get("id", ""), true)
 	var mvp_label := UiKit.label(mvp_box, "MVP", 22, UiKit.GOLD, "display")
 	mvp_label.position = Vector2(20, 0)
 	var mvp_name := UiKit.label(mvp_box, mvp.display_name.to_upper(), 40, UiKit.PEARL, "display")
-	mvp_name.position = Vector2(20, 400)
+	mvp_name.position = Vector2(20, 420)
 	var mvp_stats := UiKit.label(mvp_box, "%s  ·  %d ELIMS  ·  %d DMG" % [mvp.hero.get("callsign", ""), mvp.kills, int(mvp.damage_dealt)], 19, Color(mvp.hero.get("glow", "#ffffff")), "display_semi")
-	mvp_stats.position = Vector2(22, 448)
+	mvp_stats.position = Vector2(22, 468)
 	UiKit.intro(mvp_box, Vector2(-40, 0), 0.4)
 
 	# team tables on the right
@@ -121,7 +121,7 @@ func _team_table(parent: Node, game: Node, team: String, mvp: Combatant) -> void
 		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		row.add_child(img)
 		UiKit.spacer(row, 0, 12)
-		var nm := UiKit.label(row, "%s%s" % [c.display_name.to_upper(), "  (YOU)" if you else ""], 21, UiKit.GOLD if you else UiKit.PEARL, "display_semi")
+		var nm := UiKit.label(row, c.display_name.to_upper() if not you or c.display_name.to_upper() == "YOU" else "%s  (YOU)" % c.display_name.to_upper(), 21, UiKit.GOLD if you else UiKit.PEARL, "display_semi")
 		nm.custom_minimum_size = Vector2(260, 0)
 		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var hl2 := UiKit.label(row, c.hero.get("callsign", "") + ("   ★ MVP" if c == mvp else ""), 18, Color(c.hero.get("glow", "#ffffff")), "body_bold")
