@@ -81,7 +81,7 @@ func build(p_game: Node) -> void:
 
 
 func _process(_delta: float) -> void:
-	var on_menu: bool = game.state == "select" and game._view.size() != 6
+	var on_menu: bool = game.state == "menu" and game._view.size() != 6
 	visible = on_menu
 	Net.listen_for_lan(visible and not Net.active)
 	# headless host for tests: start once enough players have joined and picked

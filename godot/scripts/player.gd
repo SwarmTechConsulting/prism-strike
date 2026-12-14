@@ -1,8 +1,9 @@
 class_name Player
 extends Combatant
-## First-person player: mouse look, held fire, scope zoom for the rail, crouch camera.
+## First-person player: mouse look, held fire, scope zoom for the rail, crouch camera,
+## and a short third-person death camera that turns toward whoever got you.
+## Sensitivity, field of view and invert come from Settings.
 
-const BASE_FOV := 85.0
 const ZOOM_FOV := 32.0
 const MOUSE_SENS := 0.0022
 
@@ -14,6 +15,8 @@ var _bob := 0.0
 var _kick := 0.0
 var _recoil := 0.0  # vertical climb that recovers while not firing
 var _yaw_kick := 0.0
+var _killer: Combatant
+var _death_t := 0.0
 var autopilot: Autopilot  # set by headless tests; drives the same inputs a person would
 
 ## Recoil per weapon type: [vertical climb per shot, camera kick, sideways wobble]
@@ -30,7 +33,7 @@ func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> voi
 	is_player = true
 	visual.visible = false  # first-person: the body is for other players' eyes
 	camera = Camera3D.new()
-	camera.fov = BASE_FOV
+	camera.fov = Settings.fov
 	camera.near = 0.05
 	camera.position.y = EYE_HEIGHT
 	add_child(camera)
@@ -39,9 +42,12 @@ func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> voi
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := MOUSE_SENS * (0.4 if aiming and weapon.get("zoom", false) else 1.0)
+		if not alive:
+			return
+		var sens := MOUSE_SENS * Settings.sensitivity * (Settings.scoped_sensitivity if aiming and weapon.get("zoom", false) else 1.0)
 		rotate_y(-event.relative.x * sens)
-		pitch = clampf(pitch - event.relative.y * sens, -1.45, 1.45)
+		var dy: float = event.relative.y * (-1.0 if Settings.invert_y else 1.0)
+		pitch = clampf(pitch - dy * sens, -1.45, 1.45)
 
 
 func aim_origin() -> Vector3:
@@ -61,6 +67,7 @@ func _physics_process(delta: float) -> void:
 		return
 	tick_timers(delta)
 	if not alive:
+		_death_cam(delta)
 		return
 
 	if autopilot:
@@ -122,5 +129,41 @@ func _update_camera(delta: float, wish: Vector3) -> void:
 	_kick = move_toward(_kick, 0.0, delta * 0.5)
 	camera.rotation.x = clampf(pitch + _recoil + _kick, -1.5, 1.5)
 	var zoom: bool = aiming and weapon.get("zoom", false)
-	var target_fov := ZOOM_FOV if zoom else (BASE_FOV + (6.0 if slide_t > 0.0 or dash_t > 0.0 else 0.0))
+	var target_fov := ZOOM_FOV if zoom else (Settings.fov + (6.0 if slide_t > 0.0 or dash_t > 0.0 else 0.0))
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-16.0 * delta))
+
+
+func die(killer: Combatant) -> void:
+	_killer = killer
+	_death_t = 0.0
+	visual.visible = true  # see your own body fall from the death camera
+	super.die(killer)
+	game.hud.show_death(killer)
+
+
+func respawn(at: Vector3, facing: Vector3) -> void:
+	super.respawn(at, facing)
+	visual.visible = false
+	camera.position = Vector3(0, EYE_HEIGHT, 0)
+	camera.rotation = Vector3.ZERO
+	pitch = 0.0
+	_recoil = 0.0
+	aiming = false
+
+
+## Pulls the camera up and back over the body, then turns to the killer.
+func _death_cam(delta: float) -> void:
+	_death_t += delta
+	var k := clampf(_death_t / 0.8, 0.0, 1.0)
+	k = 1.0 - pow(1.0 - k, 3.0)
+	var body := global_position + Vector3(0, 1.0, 0)
+	var back := global_transform.basis.z
+	var cam_pos := body + back * (4.5 * k) + Vector3(0, 0.6 + 2.6 * k, 0)
+	var look_at_pos := body
+	if _killer and is_instance_valid(_killer) and _killer.alive and _death_t > 0.9:
+		var w := clampf((_death_t - 0.9) / 0.6, 0.0, 1.0)
+		look_at_pos = body.lerp(_killer.global_position + Vector3(0, 1.2, 0), w * 0.8)
+	camera.global_position = camera.global_position.lerp(cam_pos, 1.0 - exp(-10.0 * delta))
+	if camera.global_position.distance_to(look_at_pos) > 0.1:
+		camera.look_at(look_at_pos, Vector3.UP)
+	camera.fov = lerpf(camera.fov, Settings.fov, 1.0 - exp(-8.0 * delta))

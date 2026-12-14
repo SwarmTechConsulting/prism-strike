@@ -1,17 +1,20 @@
 class_name Sfx
 extends RefCounted
-## Placeholder sounds synthesised in code, so the slice ships with no audio files and
-## no licences to track. Phase 2 swaps these for recorded CC0 or commissioned sounds
-## by mapping the same names to AudioStream files.
+## Sound lookup by name. Loads art/audio/sfx/<name>.wav, which
+## tools/audio/generate.py synthesises (original, no licence needed). Any name
+## without a file falls back to the tiny in-code synth below, so a missing file
+## never silences the game. Swap in recorded sounds by replacing the WAVs.
 
 const RATE := 22050
+const FOLDER := "res://art/audio/sfx/"
 
 static var _cache := {}
 
 
-static func get_stream(sound: String) -> AudioStreamWAV:
+static func get_stream(sound: String) -> AudioStream:
 	if not _cache.has(sound):
-		_cache[sound] = _build(sound)
+		var path := FOLDER + sound + ".wav"
+		_cache[sound] = load(path) if ResourceLoader.exists(path) else _build(sound)
 	return _cache[sound]
 
 

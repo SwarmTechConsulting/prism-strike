@@ -3,6 +3,11 @@ extends Node3D
 ## Respawn Clash rules from data/modes.json. Also runs headless as an all-bot
 ## smoke test:  godot --headless --path godot -- --autotest --seconds=90
 ##
+## Flow: menu (title, hero select, settings over a slow fly-by of the arena) ->
+## countdown -> playing (Esc pauses) -> ended (results screen).
+## Screenshot flags: --screenshot=out.png with --screen=title|select|settings|pause|results,
+## --hero=<id> for an in-match shot, or --view=x,y,z,tx,ty,tz for a fixed map camera.
+##
 ## Online (scripts/net/): one player hosts and this node runs the real match on
 ## their machine; on clients it only mirrors the host. `authority` says which.
 ## Headless online test: tools/net_test.sh (a host and a client play a match).
@@ -11,7 +16,7 @@ const BOT_NAMES := ["Vex", "Juno", "Halo", "Rook", "Pixel", "Tamsin", "Orbit", "
 const HEALTH_PACK_HEAL := 75.0
 const HEALTH_PACK_RESPAWN := 15.0
 
-var state := "select"  # select | playing | ended
+var state := "menu"  # menu | countdown | playing | ended
 var mode: Dictionary
 var combatants: Array[Combatant] = []
 var player: Player
@@ -20,7 +25,16 @@ var time_left := 0.0
 var elapsed := 0.0
 var ultimates_used := 0
 var hud: Hud
+var menu: MainMenu
+var pause_menu: PauseMenu
+var results: ResultsScreen
 var nav_region: NavigationRegion3D
+var fx_enabled := DisplayServer.get_name() != "headless"
+var _env: Environment
+var _sun: DirectionalLight3D
+var _orbit_t := 0.0
+var _countdown_t := 0.0
+var _player_hero := ""
 var net: NetMatch  # set for online matches
 var authority := true  # false on an online client: the host decides damage, score and spawns
 var lobby: LobbyPanel
@@ -30,6 +44,8 @@ var _autotest_seconds := 90.0
 var _screenshot_path := ""
 var _start_hero := ""
 var _view := PackedFloat64Array()  # --view=x,y,z,tx,ty,tz: fixed camera for map screenshots
+var _screen := ""  # --screen=title|select|settings|pause|results for UI screenshots
+var _shot_wait := 0.0
 var _spectator: Camera3D
 var _name_idx := 0
 var _health_packs: Array[Area3D] = []
@@ -55,6 +71,8 @@ func _ready() -> void:
 			_start_hero = arg.get_slice("=", 1)
 		elif arg.begins_with("--view="):
 			_view = arg.get_slice("=", 1).split_floats(",")
+		elif arg.begins_with("--screen="):
+			_screen = arg.get_slice("=", 1)
 		elif arg.begins_with("--leave-after="):
 			_leave_after = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--wait-players="):
@@ -71,20 +89,43 @@ func _ready() -> void:
 	if _view.size() == 6:
 		_spectator.look_at_from_position(Vector3(_view[0], _view[1], _view[2]), Vector3(_view[3], _view[4], _view[5]), Vector3.UP)
 
+	for n in get_children():
+		if n is WorldEnvironment:
+			_env = n.environment
+		elif n is DirectionalLight3D and n.shadow_enabled and _sun == null:
+			_sun = n
+	_apply_graphics()
+	Settings.changed.connect(_apply_graphics)
+
 	hud = Hud.new()
 	add_child(hud)
 	hud.build(self)
+	menu = MainMenu.new()
+	add_child(menu)
+	menu.play_requested.connect(_on_hero_chosen)
+	pause_menu = PauseMenu.new()
+	pause_menu.game = self
+	add_child(pause_menu)
+	pause_menu.leave_requested.connect(_leave_to_menu)
+	results = ResultsScreen.new()
+	add_child(results)
+	results.play_again.connect(_on_restart)
+	results.change_hero.connect(func():
+		if Net.active:
+			_on_restart()
+		else:
+			_reload("", "select"))
+	results.main_menu.connect(_leave_to_menu)
 	if _view.size() == 6:
 		hud.visible = false
-	hud.hero_chosen.connect(_on_hero_chosen)
-	hud.restart_requested.connect(_on_restart)
+		menu.visible = false
 
 	_net_node = NetMatch.new()
 	_net_node.name = "NetMatch"  # same node path on every peer, so its RPCs line up
 	add_child(_net_node)
 	lobby = LobbyPanel.new()
-	hud.add_child(lobby)
 	lobby.build(self)
+	menu.attach_lobby(lobby)
 	Net.match_starting.connect(start_net_match)
 	if _view.size() == 6:
 		lobby.visible = false
@@ -93,13 +134,40 @@ func _ready() -> void:
 		_cli_net_done = true
 		_apply_net_args()
 	if Net.active:
+		# online lobby: pick a hero and wait for the host to start
 		if _start_hero != "" or _autotest:
 			Net.set_hero(_start_hero if _start_hero != "" else HeroDB.PLAYABLE.pick_random())
+		Audio.play_music("menu")
+		menu.show_screen("select")
 		return
 	if _autotest:
+		menu.visible = false
 		start_match("")
-	elif _start_hero != "":
-		start_match(_start_hero)
+	elif _start_hero != "" or Settings.next_hero != "":
+		var h := _start_hero if _start_hero != "" else Settings.next_hero
+		Settings.next_hero = ""
+		start_match(h)
+	else:
+		Audio.play_music("menu")
+		if Settings.next_screen != "":
+			menu.show_screen(Settings.next_screen)
+			Settings.next_screen = ""
+		elif _screen in ["select", "settings"]:
+			menu.show_screen(_screen)
+
+
+## Reloads the scene, then starts a match with `hero` or opens the menu on `screen`.
+func _reload(hero: String, screen := "") -> void:
+	get_tree().paused = false
+	Settings.next_hero = hero
+	Settings.next_screen = screen
+	get_tree().reload_current_scene()
+
+
+func _apply_graphics() -> void:
+	Settings.apply_graphics(get_viewport(), _env, _sun)
+	if player and player.camera:
+		player.camera.fov = Settings.fov
 
 
 ## --host[=port], --join=address[:port], --name=Name
@@ -124,11 +192,18 @@ func _on_hero_chosen(hero_id: String) -> void:
 
 func _on_restart() -> void:
 	if not Net.active:
-		get_tree().reload_current_scene()
+		_reload(_player_hero)
 	elif Net.is_host:
 		Net.back_to_lobby()
 	else:
 		Net._set_status("Waiting for the host to start the next match…")
+
+
+## Leave match or main menu: offline reloads to the title; online also leaves the session.
+func _leave_to_menu() -> void:
+	if Net.active:
+		Net.leave()
+	_reload("")
 
 
 # ------------------------------------------------------------------ setup
@@ -149,8 +224,9 @@ func _build_health_packs() -> void:
 		area.add_child(shape)
 		var mesh := MeshInstance3D.new()
 		var bm := BoxMesh.new()
-		bm.size = Vector3(0.7, 0.7, 0.7)
+		bm.size = Vector3(0.6, 0.6, 0.6)
 		mesh.mesh = bm
+		mesh.rotation = Vector3(0.6, 0, 0.6)
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color("a3e635")
 		m.emission_enabled = true
@@ -165,6 +241,8 @@ func _build_health_packs() -> void:
 
 
 func start_match(hero_id: String) -> void:
+	_player_hero = hero_id
+	menu.visible = false
 	# Role lock: each team fields one fighter, one mage and one healer.
 	var blue_bots := _role_locked_roster(hero_id)
 	if hero_id != "":
@@ -180,7 +258,14 @@ func start_match(hero_id: String) -> void:
 		c.respawn(at, (Vector3(0, at.y, 0) - at).normalized())
 		c.spawn_guard_t = 0.0
 	time_left = float(mode.get("duration", 300))
-	state = "playing"
+	if _autotest:
+		state = "playing"
+	else:
+		# 3, 2, 1, FIGHT: everyone is frozen in their spawn room until it ends
+		state = "countdown"
+		_countdown_t = 3.0
+		hud.countdown(3)
+		Audio.play_music("match")
 	hud.set_in_match(true)
 	if player and not _autotest:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -217,6 +302,8 @@ func allies_of(c: Combatant) -> Array[Combatant]:
 func _add_bot(hero_id: String, team: String) -> void:
 	var b := Bot.new()
 	b.setup(self, hero_id, team, next_bot_name())
+	if not _autotest:
+		b.difficulty = Settings.bot_difficulty
 	_add_combatant(b)
 
 
@@ -238,6 +325,14 @@ func spawn_point(team: String) -> Vector3:
 
 # ------------------------------------------------------------------ loop
 func _physics_process(delta: float) -> void:
+	if state == "countdown":
+		var before := int(ceil(_countdown_t))
+		_countdown_t -= delta
+		if int(ceil(_countdown_t)) != before:
+			hud.countdown(int(ceil(_countdown_t)))
+		if _countdown_t <= 0.0:
+			state = "playing"
+		return
 	if state != "playing":
 		return
 	elapsed += delta
@@ -267,31 +362,58 @@ func _physics_process(delta: float) -> void:
 	elif _autotest and elapsed >= _autotest_seconds:
 		_end_match()
 
-	if _screenshot_path != "" and elapsed > 4.0:
+	if _screenshot_path != "" and _screen == "" and elapsed > 4.0:
 		_take_screenshot()
-
-
-func _process_screenshot_on_menu() -> void:
-	if _screenshot_path != "" and state == "select" and Engine.get_process_frames() > 30:
+	elif _screenshot_path != "" and _screen == "action" and elapsed >= _autotest_seconds:
 		_take_screenshot()
+	elif _screenshot_path != "" and _screen == "pause" and elapsed > 4.0:
+		pause_menu.open()
+		_screen = "pause_shot"
+		# the tree is paused now, so this timer must run while paused
+		get_tree().create_timer(1.0, true).timeout.connect(_take_screenshot)
+	elif _screenshot_path != "" and _screen == "results" and elapsed >= _autotest_seconds:
+		_end_match()
 
 
 func _process(delta: float) -> void:
 	hud.update_hud(delta)
-	_process_screenshot_on_menu()
+	if state == "menu" or state == "ended":
+		_fly_by(delta)
+	if _screenshot_path != "":
+		_screenshot_tick(delta)
+
+
+## Slow orbit over the arena behind the menus.
+func _fly_by(delta: float) -> void:
+	if _view.size() == 6:
+		return
+	_orbit_t += delta * 0.035
+	var a := _orbit_t + 0.9
+	var pos := Vector3(cos(a) * 58.0, 22.0 + sin(_orbit_t * 1.7) * 4.0, sin(a) * 58.0)
+	_spectator.make_current()
+	_spectator.look_at_from_position(pos, Vector3(0, 2, 0), Vector3.UP)
+
+
+func _screenshot_tick(delta: float) -> void:
+	if not (_screen in ["title", "select", "settings", "results_shot"] or (_screen == "" and state == "menu")):
+		return
+	_shot_wait += delta
+	if _shot_wait > (2.5 if _screen == "results_shot" else 1.5) and Engine.get_process_frames() > 30:
+		_take_screenshot()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if event.is_action_pressed("ui_cancel") and (state == "playing" or state == "countdown") and player:
+		get_viewport().set_input_as_handled()
+		pause_menu.open()
 	elif event is InputEventMouseButton and event.pressed and state == "playing" and player:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event.is_action_pressed("ui_accept") and state == "ended":
-		get_tree().reload_current_scene()
 
 
 # ------------------------------------------------------------------ combat events
 func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, lethal: bool) -> void:
+	if fx_enabled and amount > 0.5:
+		Vfx.body_hit(self, victim.global_position + Vector3(0, 1.55 if head else 1.1, 0), Color(victim.hero.get("glow", "#ffffff")), head)
 	if attacker and attacker == player:
 		local_hit_feedback(victim.global_position, amount, head, lethal)
 	if victim == player:
@@ -302,7 +424,8 @@ func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, l
 
 func local_hit_feedback(victim_pos: Vector3, amount: float, head: bool, lethal: bool) -> void:
 	hud.hit_marker(head, lethal)
-	_damage_number(victim_pos + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
+	if Settings.damage_numbers:
+		_damage_number(victim_pos + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
 	play_ui("kill" if lethal else ("headshot" if head else "hit"))
 
 
@@ -312,14 +435,16 @@ func local_hurt_feedback(amount: float, from: Vector3) -> void:
 
 
 func _on_died(victim: Combatant, killer: Combatant) -> void:
-	var weapon_name := "fall"
+	var weapon_name := "the drop"
 	if killer and killer != victim:
 		weapon_name = killer.weapon.get("name", "")
 		if authority:  # online clients get kills and score from host snapshots
 			killer.kills += 1
 			if killer.team != victim.team:
 				score[killer.team] += 1
-	hud.feed(killer.display_name if killer else "World", killer.team if killer else victim.team, victim.display_name, victim.team, weapon_name)
+	hud.feed(killer if killer != victim else null, victim, weapon_name, victim.last_hit_head)
+	if killer == player and victim != player:
+		hud.elimination(victim, victim.last_hit_head)
 
 
 func has_line_of_sight(from: Vector3, to: Vector3) -> bool:
@@ -343,7 +468,11 @@ func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow
 			if slow > 0.0:
 				e.slow_t = maxf(e.slow_t, slow)
 	spawn_ring(Vector3(at.x, 0.0, at.z), Color(owner_c.hero.get("color", "#ffffff")), radius * 2.1)
-	play_sfx("explosion", at)
+	if fx_enabled:
+		Vfx.explosion(self, at, Color(owner_c.hero.get("color", "#ffffff")), radius)
+	if net and authority:
+		net.fx("boom", [at, Color(owner_c.hero.get("color", "#ffffff")), radius])
+	play_sfx("explosion", at, 0.0, true)
 
 
 func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3) -> void:
@@ -400,9 +529,10 @@ func cast_beam(owner_c: Combatant, origin: Vector3, dir: Vector3, damage: float)
 			continue
 		if (origin + dir * t).distance_to(centre) < 2.4:
 			e.take_damage(damage, owner_c, false)
-	_spawn_line(origin - Vector3(0, 0.3, 0), end, Color(owner_c.hero.get("glow", "#ffffff")), 0.35, 0.5)
+	var beam_color := Color(owner_c.hero.get("glow", "#ffffff"))
+	play_fx("beam", [origin - Vector3(0, 0.3, 0) + dir * 0.8, end, beam_color])
 	if net and authority:
-		net.fx("line", [origin - Vector3(0, 0.3, 0), end, Color(owner_c.hero.get("glow", "#ffffff")), 0.35, 0.5])
+		net.fx("beam", [origin - Vector3(0, 0.3, 0) + dir * 0.8, end, beam_color])
 
 
 func spawn_drone(owner_c: Combatant, forward: Vector3) -> void:
@@ -434,6 +564,9 @@ func _on_health_pack(body: Node3D, area: Area3D, mesh: MeshInstance3D) -> void:
 	if not c.alive or c.hp >= c.max_hp:
 		return
 	c.heal(HEALTH_PACK_HEAL)
+	play_sfx("pickup", area.global_position, 2.0)
+	if c == player:
+		play_ui("heal")
 	var index := _health_packs.find(area)
 	set_pack_ready(index, false)
 	get_tree().create_timer(HEALTH_PACK_RESPAWN).timeout.connect(func():
@@ -459,15 +592,29 @@ var _voices := 0
 var _headless := DisplayServer.get_name() == "headless"  # no audio device in CI or smoke tests
 
 
-func play_sfx(sound: String, at: Vector3, exclude_peer := 0) -> void:
+## Positional sound with a little pitch variation so repeats don't sound robotic.
+## `loud` sounds (guns, explosions) carry further. Online, the host forwards it to clients.
+func play_sfx(sound: String, at: Vector3, volume_db := 0.0, loud := false, exclude_peer := 0) -> void:
 	if net and authority:
-		net.fx("sfx", [sound, at], exclude_peer)
+		net.fx("sfx", [sound, at, volume_db, loud], exclude_peer)
+	play_sfx_local(sound, at, volume_db, loud)
+
+
+## Same, but never sent to online clients (footsteps and other sounds each peer makes itself).
+func play_sfx_local(sound: String, at: Vector3, volume_db := 0.0, loud := false) -> void:
 	if _voices >= MAX_VOICES or _headless:
+		return
+	if not loud and _listener_distance(at) > 45.0:
 		return
 	var p := AudioStreamPlayer3D.new()
 	p.stream = Sfx.get_stream(sound)
-	p.unit_size = 12.0
-	p.max_distance = 120.0
+	p.bus = "SFX"
+	p.volume_db = volume_db
+	p.pitch_scale = randf_range(0.94, 1.06)
+	p.unit_size = 14.0 if loud else 8.0
+	p.max_distance = 140.0 if loud else 50.0
+	p.attenuation_filter_cutoff_hz = 9000.0
+	p.attenuation_filter_db = -12.0
 	p.position = at
 	add_child(p)
 	_voices += 1
@@ -478,14 +625,62 @@ func play_sfx(sound: String, at: Vector3, exclude_peer := 0) -> void:
 
 
 func play_ui(sound: String) -> void:
-	if _headless:
-		return
-	var p := AudioStreamPlayer.new()
-	p.stream = Sfx.get_stream(sound)
-	p.volume_db = -4.0
-	add_child(p)
-	p.finished.connect(p.queue_free)
-	p.play()
+	Audio.sfx2d(sound, -3.0, randf_range(0.97, 1.03))
+
+
+func _listener_distance(at: Vector3) -> float:
+	var cam := get_viewport().get_camera_3d()
+	return cam.global_position.distance_to(at) if cam else 0.0
+
+
+# ------------------------------------------------------------------ vfx hooks
+func muzzle_fx(c: Combatant, at: Vector3, dir: Vector3, color: Color) -> void:
+	if fx_enabled and (c == player or _listener_distance(at) < 70.0):
+		Vfx.muzzle_flash(self, at, dir, color, c.weapon.get("type", "") in ["shotgun", "sniper"])
+
+
+func impact_fx(at: Vector3, normal: Vector3, color: Color) -> void:
+	if fx_enabled and _listener_distance(at) < 60.0:
+		Vfx.impact(self, at, normal, color)
+		play_sfx_local("impact", at, -10.0)
+
+
+func trail_fx(c: Combatant, color: Color, life: float) -> void:
+	if fx_enabled:
+		Vfx.trail(c, color, life)
+
+
+func burst_fx(at: Vector3, color: Color, radius: float) -> void:
+	if fx_enabled:
+		Vfx.explosion(self, at, color, radius * 0.6)
+
+
+func aura_fx(c: Combatant, color: Color, life: float) -> void:
+	if fx_enabled:
+		var m := Vfx.motes(c, Vector3(0, 0.2, 0), color, 3.5, 80, life)
+		m.local_coords = true
+
+
+func heal_fx(c: Combatant, color: Color) -> void:
+	if fx_enabled:
+		Vfx.motes(c, Vector3(0, 0.1, 0), color, 0.6, 24, 0.6)
+
+
+func death_fx(at: Vector3, color: Color) -> void:
+	if fx_enabled:
+		Vfx.death_shards(self, at, color)
+
+
+func spawn_fx(at: Vector3, color: Color) -> void:
+	if fx_enabled and state != "menu":
+		Vfx.spawn_column(self, at, color)
+
+
+func on_ultimate(c: Combatant) -> void:
+	if c == player:
+		hud.banner(c.hero.get("ultimate", {}).get("name", "").to_upper(), "", UiKit.GOLD)
+	elif c.team == "red" and player and c.global_position.distance_to(player.global_position) < 40.0:
+		hud.banner("ENEMY " + c.hero.get("callsign", "") + " ULTIMATE", c.hero.get("ultimate", {}).get("name", "").to_upper(), UiKit.RED)
 
 
 func _damage_number(at: Vector3, amount: float, head: bool) -> void:
@@ -573,17 +768,20 @@ func _end_match() -> void:
 	for c in combatants:
 		if c.kills > mvp.kills or (c.kills == mvp.kills and c.damage_dealt > mvp.damage_dealt):
 			mvp = c
-	var my_team := player.team if player else "blue"
-	var head := "DRAW" if winner == "draw" else ("VICTORY" if winner == my_team else "DEFEAT")
-	var text := "%s\nBlue %d  ·  Red %d  ·  %d:%02d played\nMVP: %s (%s)\n\n%s" % [
-		head, score.blue, score.red, int(elapsed) / 60, int(elapsed) % 60,
-		mvp.display_name, mvp.hero.get("callsign", ""), hud.scoreboard_text(),
-	]
-	hud.show_results(text)
 	if net and authority:
 		net.on_end()
 	if _autotest:
 		_report_and_quit()
+		return
+	var my_team := player.team if player else "blue"
+	var outcome := "draw" if winner == "draw" else ("victory" if winner == my_team else "defeat")
+	hud.set_in_match(false)
+	Audio.play_music("")
+	Audio.ui(outcome if outcome != "draw" else "defeat")
+	results.show_results(self, outcome, mvp)
+	if _screen == "results":
+		_screen = "results_shot"
+		_shot_wait = 0.0
 
 
 ## Online client: the host's _end message arrived.
@@ -715,7 +913,9 @@ func start_net_match(config: Dictionary) -> void:
 	var packs: Array = config.get("packs", [])
 	for i in packs.size():
 		set_pack_ready(i, packs[i])
-	state = "playing"
+	state = "playing"  # online matches skip the countdown: peers join at different moments
+	menu.visible = false
+	Audio.play_music("match")
 	hud.set_in_match(true)
 	lobby.visible = false
 	if player and _autotest:
@@ -812,7 +1012,15 @@ func play_fx(kind: String, args: Array) -> void:
 		"ring":
 			spawn_ring(args[0], args[1], args[2])
 		"sfx":
-			play_sfx(args[0], args[1])
+			play_sfx_local(args[0], args[1], args[2] if args.size() > 2 else 0.0, args[3] if args.size() > 3 else false)
+		"beam":
+			if fx_enabled:
+				Vfx.beam(self, args[0], args[1], args[2])
+			elif not _headless:
+				_spawn_line(args[0], args[1], args[2], 0.35, 0.5)
+		"boom":
+			if fx_enabled:
+				Vfx.explosion(self, args[0], args[1], args[2])
 
 
 func _take_screenshot() -> void:

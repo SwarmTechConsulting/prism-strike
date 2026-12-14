@@ -171,7 +171,7 @@ func _fire(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float, at_ti
 	var rewind := clampi(at_tick, tick - REWIND_MAX, tick)
 	c.resolve_shot(c.aim_origin(), c.aim_direction(), shot_seed, clampf(spread_m, 0.4, 1.0), rewind, c.peer_id)
 	c.fire_cd = float(c.weapon.get("cooldown", 0.5))
-	game.play_sfx(c.weapon.get("type", "auto"), c.aim_origin(), c.peer_id)
+	game.play_sfx(c.weapon.get("type", "auto"), c.aim_origin(), 0.0, true, c.peer_id)
 
 
 ## Client: E or Q pressed. Movement parts (the Ram Plate dash) are predicted here;
