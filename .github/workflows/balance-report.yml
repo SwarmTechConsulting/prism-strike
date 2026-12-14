@@ -1,0 +1,48 @@
+name: Hero balance report
+
+# Builds the hero balance report from PostHog every Monday, or on demand from the
+# Actions tab (Run workflow). Download it from the run's Artifacts.
+# Needs repository secrets POSTHOG_PERSONAL_API_KEY and POSTHOG_PROJECT_ID, and
+# optionally the variable POSTHOG_APP_HOST (default https://eu.posthog.com).
+# See godot/docs/telemetry.md.
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "How many days of matches"
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the reports
+        env:
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_PROJECT_ID: ${{ secrets.POSTHOG_PROJECT_ID }}
+          POSTHOG_APP_HOST: ${{ vars.POSTHOG_APP_HOST || 'https://eu.posthog.com' }}
+          DAYS: ${{ inputs.days || '30' }}
+        run: |
+          if [ -z "$POSTHOG_PERSONAL_API_KEY" ] || [ -z "$POSTHOG_PROJECT_ID" ]; then
+            echo "::warning::Set the POSTHOG_PERSONAL_API_KEY and POSTHOG_PROJECT_ID secrets first (godot/docs/telemetry.md)."
+            exit 0
+          fi
+          mkdir -p report
+          python3 godot/tools/telemetry/balance_report.py --posthog --days "$DAYS" --out report/balance-all.html --json report/balance-all.json | tee report/summary.txt
+          python3 godot/tools/telemetry/balance_report.py --posthog --days "$DAYS" --humans-only --out report/balance-humans.html --json report/balance-humans.json || true
+          { echo '```'; cat report/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hero-balance-report
+          path: report/
+          if-no-files-found: ignore

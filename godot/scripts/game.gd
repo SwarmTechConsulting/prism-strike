@@ -840,6 +840,7 @@ func _report_and_quit() -> void:
 		await Hub.wait_for_uploads()
 		print("AUTOTEST HUB linked_as=%s upload=%s" % [Hub.linked_id(), Hub.last_upload])
 		ok = ok and Hub.last_upload == "ok"
+	await Telemetry.wait_for_sends()
 	print("AUTOTEST result=%s" % ("PASS" if ok else "FAIL"))
 	Sfx.clear()
 	Net.leave()

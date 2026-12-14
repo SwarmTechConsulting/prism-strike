@@ -25,6 +25,8 @@ static func build(game: Node) -> Dictionary:
 	var winner := "draw"
 	if game.score.blue != game.score.red:
 		winner = "blue" if game.score.blue > game.score.red else "red"
+	var rules = game.get("rules")  # per-mode rules (control, payload, elim), when the game has them
+	var mode_stats: Dictionary = rules.stats() if rules != null and rules.has_method("stats") else {}
 	return {
 		"schema": SCHEMA,
 		"match_id": game.match_id,
@@ -39,6 +41,7 @@ static func build(game: Node) -> Dictionary:
 		"score": {"blue": int(game.score.blue), "red": int(game.score.red)},
 		"winner": winner,
 		"reporter_id": Telemetry.install_id if Telemetry else "",
+		"mode_stats": mode_stats,
 		"players": players,
 	}
 
