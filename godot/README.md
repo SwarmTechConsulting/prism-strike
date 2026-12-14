@@ -39,8 +39,9 @@ Hero models and effects are still placeholders; Phase 2 of the plan replaces the
 ## Run it
 
 1. Install [Godot 4.7](https://godotengine.org/download/) (standard build, no .NET needed).
-2. Open Godot, choose **Import**, and select `godot/project.godot`.
-3. Press **F5**, pick a hero, and click into the window to capture the mouse.
+2. Run `godot/tools/webrtc/fetch.sh` once (downloads the WebRTC add-on that invite codes use).
+3. Open Godot, choose **Import**, and select `godot/project.godot`.
+4. Press **F5**, pick a hero, and click into the window to capture the mouse.
 
 Controls: WASD move, Shift sprint, Ctrl or C crouch and slide, Space jump, left mouse fire, right mouse aim, R reload, E ability, Q ultimate, Tab scores, Esc to pause.
 
@@ -81,21 +82,24 @@ The game can send crash and error reports (GlitchTip) and anonymous per-hero mat
 
 ## Online play (player-hosted)
 
-One player hosts and everyone else joins them. There are no dedicated servers and no third-party relay, and it works the same on Windows, macOS and Linux (Godot's built-in ENet and UPnP).
+One player hosts and everyone else joins them. There are no dedicated game servers, and it works the same on Windows, macOS and Linux.
 
-1. **Host:** on the hero select screen, type a name in the **Play online** panel and click **Host a game**. The panel shows the address friends should use. On a home network the game also asks the router to open UDP port 7777 (UPnP); if the router refuses, forward UDP 7777 to the host PC by hand for internet play. The first time, Windows may ask to let PrismStrike through the firewall.
-2. **Join:** pick the host from **Games on your network**, or type their address (`IP` or `IP:port`) and click **Join**.
+1. **Host:** on the hero select screen, type a name in the **Play online** panel, then either:
+   - **Host with invite code** (internet play, no port forwarding): the panel shows a six-character code to send to friends. The games connect peer to peer through NAT punchthrough, with a relay fallback; the web hub only passes the code. See [docs/invite-codes.md](docs/invite-codes.md), including the one-time step that turns on the free relay.
+   - **Host on LAN / by IP**: the panel shows the address friends should use. On a home network the game also asks the router to open UDP port 7777 (UPnP); if the router refuses, forward UDP 7777 to the host PC by hand for internet play. The first time, Windows may ask to let PrismStrike through the firewall.
+2. **Join:** type the code under **Join with a code**, pick the host from **Games on your network**, or type their address (`IP` or `IP:port`) and click **Join**.
 3. The host picks the mode and map (**Change mode or map** in the panel); everyone else sees the pick in the panel and the map behind the menu. Everyone picks a hero (click a hero card), optionally switches team, and the host clicks **Start match**. Bots fill every empty slot up to 3v3 and cover the roles the humans left open.
 4. Players can join a match in progress: they take over a bot (and its hero). If someone leaves, a bot takes their slot back. After the match the host's **Play again** returns everyone to the lobby.
 
 How it works (`scripts/net/`):
 
 - `net.gd` (autoload `Net`): connection, lobby, LAN discovery beacon (UDP 7778), UPnP.
+- `invite.gd`: invite codes over WebRTC, with the web hub as the go-between (needs `tools/webrtc/fetch.sh` once after cloning).
 - `net_match.gd`: in-match traffic. The host runs the real match (bots, damage, abilities, projectiles, health packs, score, clock) and sends snapshots at 30 Hz. Each client moves its own hero locally for instant response and sends its position and aim every tick; shots and abilities go to the host as requests. The host resolves a client's shots against where targets were on that client's screen (lag compensation, up to 500 ms), using the same pellet seed so tracers match. Other players are drawn 100 ms behind the newest snapshot, interpolated.
 - `net_puppet.gd`: a combatant this machine does not simulate (a remote human on the host; everyone else on a client).
 - `lobby_panel.gd`: the small Play online panel. It is self-contained so the menu redesign can restyle or move it.
 
-Command line (handy for testing two copies on one PC): `-- --host[=port]`, `-- --join=address[:port]`, `-- --name=Sam`, `-- --hero=nova`.
+Command line (handy for testing two copies on one PC): `-- --host[=port]`, `-- --join=address[:port]`, `-- --invite-host`, `-- --invite-join=CODE`, `-- --name=Sam`, `-- --hero=nova`.
 
 ## Headless online test
 
@@ -104,6 +108,7 @@ A host and a client play a real-time match on localhost, each driven by an autop
 ```sh
 godot/tools/net_test.sh 60   # seconds of match time; set GODOT=/path/to/godot if needed
 HOST_ARGS="--map=halo_crescent --mode=elim" godot/tools/net_test.sh 60   # the host picks the map and mode; clients follow the lobby
+INVITE=1 godot/tools/net_test.sh 60   # the same over invite codes (WebRTC, local stand-in hub)
 ```
 
 ## Hero data

@@ -1,7 +1,8 @@
 class_name LobbyPanel
 extends PanelContainer
-## Minimal online panel on the hero select screen: host, join by address or from
-## the LAN list, then a lobby with teams, a team switch and the host's Start button.
+## Minimal online panel on the hero select screen: host with an invite code or on
+## the LAN, join by code, by address or from the LAN list, then a lobby with teams,
+## a team switch and the host's Start button.
 ## Kept self-contained so the menu redesign can restyle or move it freely.
 
 const INK := Color("f5f3ff")
@@ -13,6 +14,9 @@ var _offline: VBoxContainer
 var _online: VBoxContainer
 var _name: LineEdit
 var _address: LineEdit
+var _code: LineEdit
+var _invite_box: VBoxContainer
+var _invite_label: Label
 var _lan: VBoxContainer
 var _status: Label
 var _share: Label
@@ -54,7 +58,21 @@ func build(p_game: Node) -> void:
 	_name.add_theme_font_size_override("font_size", 14)
 	_name.text_changed.connect(func(t): Net.my_name = t)
 	_offline.add_child(_name)
-	_button(_offline, "Host a game", func(): Net.host_game())
+	_button(_offline, "Host with invite code", func(): Net.host_invite())
+	_button(_offline, "Host on LAN / by IP", func(): Net.host_game())
+	_label(_offline, "Join with a code", 13, QUIET)
+	var code_row := HBoxContainer.new()
+	_offline.add_child(code_row)
+	_code = LineEdit.new()
+	_code.placeholder_text = "K7QF2M"
+	_code.max_length = 8
+	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_code.add_theme_font_size_override("font_size", 16)
+	_code.text_submitted.connect(func(_t): _join_code())
+	code_row.add_child(_code)
+	var join_code := _button(code_row, "Join", _join_code)
+	join_code.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	join_code.custom_minimum_size = Vector2(76, 0)
 	_label(_offline, "Join by address (IP or IP:port)", 13, QUIET)
 	_address = LineEdit.new()
 	_address.placeholder_text = "192.168.1.20"
@@ -68,6 +86,11 @@ func build(p_game: Node) -> void:
 	_online = VBoxContainer.new()
 	_online.add_theme_constant_override("separation", 6)
 	box.add_child(_online)
+	_invite_box = VBoxContainer.new()
+	_online.add_child(_invite_box)
+	_label(_invite_box, "Invite code", 13, QUIET)
+	_invite_label = _label(_invite_box, "", 30, INK)
+	_button(_invite_box, "Copy code", func(): DisplayServer.clipboard_set(Net.invite_code))
 	_share = _label(_online, "", 13, QUIET)
 	_match_line = _label(_online, "", 14, Color("67e8f9"))
 	_change = _button(_online, "Change mode or map", func(): game.menu.show_screen("match"))
@@ -92,6 +115,10 @@ func _process(_delta: float) -> void:
 	if Net.is_host and on_menu and game._wait_players > 0 and Net.players.size() > game._wait_players:
 		if Net.players.values().all(func(p): return p.hero != ""):
 			Net.start_match()
+
+
+func _join_code() -> void:
+	Net.join_invite(_code.text)
 
 
 func _join_typed() -> void:
@@ -121,8 +148,14 @@ func _refresh() -> void:
 				func(): Net.join_game(info.ip, info.port))
 		return
 
+	_invite_box.visible = Net.is_host and Net.via_invite and Net.invite_code != ""
+	_invite_label.text = Net.invite_code
 	var lines := []
-	if Net.is_host:
+	if Net.is_host and Net.via_invite:
+		lines.append("Friends type the code under Join with a code. No port forwarding needed." if Net.invite_code != "" else "Getting a code…")
+	elif not Net.is_host and Net.via_invite:
+		lines.append("Joining %s" % Net.invite_code)
+	elif Net.is_host:
 		var addrs := Array(IP.get_local_addresses()).filter(func(a): return a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."))
 		lines.append("Friends on your network join at: %s" % ", ".join(addrs) if not addrs.is_empty() else "Hosting on port %d" % Net.port)
 		if Net.public_address != "":

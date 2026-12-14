@@ -2,6 +2,8 @@
 """A stand-in for the web hub's game API (src/routes/api/public-routes/game/*), for
 headless tests: link codes are approved on the first poll, and match reports are
 checked the way the hub checks them, then appended to <out>/reports.jsonl.
+Invite codes (invite-*) work like src/lib/invite.server.js, without expiry; the
+codes it hands out are written to <out>/invites.txt, one per line.
 
     python3 tools/hub_mock.py <port> <out-dir>
 """
@@ -16,6 +18,7 @@ links = {}  # code -> {"poll": secret, "player": id}
 tokens = {}  # token -> player id
 match_ids = set()
 counter = [0]
+rooms = {}  # code -> {"secret", "name", "protocol", "guests": {peer_id: {...}}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -81,7 +84,51 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True, "match_id": body["match_id"], "credited": credited})
         if self.path == "/api/public-routes/game/unlink":
             return self._json(200, {"ok": True})
+        if self.path.startswith("/api/public-routes/game/invite-"):
+            return self._invite(self.path.rsplit("/", 1)[1], body)
         self._json(404, {})
+
+    def _invite(self, action, body):
+        if action == "invite-create":
+            code = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(6))
+            rooms[code] = {"secret": secrets.token_hex(32), "name": body.get("name") or "Host",
+                           "protocol": body.get("protocol"), "guests": {}}
+            with open(OUT + "/invites.txt", "a") as f:
+                f.write(code + "\n")
+            return self._json(200, {"code": code, "secret": rooms[code]["secret"], "poll_interval": 0.5, "ice_servers": []})
+        room = rooms.get(str(body.get("code", "")).upper())
+        if action == "invite-join":
+            if not room:
+                return self._json(404, {"error": "No game with that code."})
+            if room["protocol"] != body.get("protocol"):
+                return self._json(409, {"error": "Version mismatch: the host runs a different build."})
+            pid = int(body["peer_id"])
+            g = room["guests"][pid] = {"secret": secrets.token_hex(32), "name": body.get("name") or "Player", "to_host": [], "to_guest": []}
+            return self._json(200, {"secret": g["secret"], "host_name": room["name"], "poll_interval": 0.5, "ice_servers": []})
+        if not room:
+            return self._json(410, {"error": "This invite code has expired."})
+        secret = body.get("secret")
+        guest = next((g for g in room["guests"].values() if g["secret"] == secret), None)
+        if secret != room["secret"] and not guest:
+            return self._json(403, {"error": "Not part of this game."})
+        is_host = secret == room["secret"]
+        if action == "invite-poll":
+            if is_host:
+                return self._json(200, {"role": "host", "guests": [{"peer_id": pid, "name": g["name"], "messages": g["to_host"]} for pid, g in room["guests"].items()]})
+            return self._json(200, {"role": "guest", "messages": guest["to_guest"]})
+        if action == "invite-send":
+            if is_host:
+                guest = room["guests"].get(body.get("peer_id"))
+                if not guest:
+                    return self._json(404, {"error": "That player left."})
+                guest["to_guest"] += body["messages"]
+            else:
+                guest["to_host"] += body["messages"]
+            return self._json(200, {"ok": True})
+        if action == "invite-close" and is_host:
+            rooms.pop(body["code"].upper(), None)
+            return self._json(200, {"ok": True})
+        return self._json(404, {})
 
 
 ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

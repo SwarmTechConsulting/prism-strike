@@ -9,7 +9,7 @@
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "preview": "vite preview",
-    "test:hub": "node --import ./tests/register.mjs tests/hub.server.test.mjs"
+    "test:hub": "node --import ./tests/register.mjs tests/hub.server.test.mjs && node --import ./tests/register.mjs tests/invite.server.test.mjs"
   },
   "dependencies": {
     "@base44/sdk": "^0.8.67",
