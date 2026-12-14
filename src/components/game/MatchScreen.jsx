@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { GameEngine } from "@/lib/game/engine";
 import { getHero, CLASS_INFO } from "@/lib/game/heroes";
 import { getMode } from "@/lib/game/modes";
-import { saveMatchResult } from "@/lib/game/saveMatch";
 import Hud from "./Hud";
 import MatchResults from "./MatchResults";
 import Scoreboard from "./Scoreboard";
@@ -18,7 +17,6 @@ export default function MatchScreen({ modeId, heroId }) {
   const engineRef = useRef(null);
   const [hud, setHud] = useState(null);
   const [results, setResults] = useState(null);
-  const [saved, setSaved] = useState("idle");
   const [runId, setRunId] = useState(0);
 
   const hero = getHero(heroId);
@@ -28,7 +26,6 @@ export default function MatchScreen({ modeId, heroId }) {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     setResults(null);
-    setSaved("idle");
     setHud(null);
     const engine = new GameEngine({
       canvas,
@@ -43,20 +40,6 @@ export default function MatchScreen({ modeId, heroId }) {
       engineRef.current = null;
     };
   }, [modeId, heroId, runId]);
-
-  useEffect(() => {
-    if (!results) return;
-    let active = true;
-    setSaved("saving");
-    saveMatchResult(results)
-      .then((res) => {
-        if (active) setSaved(`saved:${res.xpGain}`);
-      })
-      .catch(() => {
-        if (active) setSaved("error");
-      });
-    return () => { active = false; };
-  }, [results]);
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#0b0616]">
@@ -165,7 +148,7 @@ export default function MatchScreen({ modeId, heroId }) {
       {results && (
         <MatchResults
           results={results}
-          saved={saved}
+          saved="practice"
           onPlayAgain={() => setRunId((n) => n + 1)}
           onLobby={() => navigate({ to: "/" })}
         />

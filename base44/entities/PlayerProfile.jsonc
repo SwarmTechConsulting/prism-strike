@@ -1,11 +1,15 @@
 {
   "type": "object",
   "name": "PlayerProfile",
-  "description": "Persistent career record for one player",
+  "description": "Hub career for one player: totals across every PC match the hub has credited. Written only by server code.",
   "properties": {
+    "user_id": {
+      "type": "string",
+      "description": "Base44 user id of the owner"
+    },
     "display_name": {
       "type": "string",
-      "description": "Shown in the lobby and on the scoreboard"
+      "description": "Shown on leaderboards and in game"
     },
     "level": {
       "type": "number",
@@ -27,6 +31,10 @@
       "type": "number",
       "default": 0
     },
+    "draws": {
+      "type": "number",
+      "default": 0
+    },
     "kills": {
       "type": "number",
       "default": 0
@@ -39,39 +47,47 @@
       "type": "number",
       "default": 0
     },
+    "healing_done": {
+      "type": "number",
+      "default": 0
+    },
     "ultimates_used": {
       "type": "number",
       "default": 0
     },
-    "best_streak": {
+    "mvps": {
       "type": "number",
       "default": 0
+    },
+    "best_kills": {
+      "type": "number",
+      "default": 0
+    },
+    "last_played_at": {
+      "type": "string",
+      "format": "date-time"
     }
   },
   "required": [
+    "user_id",
     "display_name"
   ],
   "rls": {
-    "read": {
-      "$or": [
-        {
-          "created_by_id": "{{user.id}}"
-        },
-        {
-          "user_condition": {
-            "role": "admin"
-          }
-        }
-      ]
-    },
+    "read": {},
     "create": {
-      "created_by_id": "{{user.id}}"
+      "user_condition": {
+        "role": "admin"
+      }
     },
     "update": {
-      "created_by_id": "{{user.id}}"
+      "user_condition": {
+        "role": "admin"
+      }
     },
     "delete": {
-      "created_by_id": "{{user.id}}"
+      "user_condition": {
+        "role": "admin"
+      }
     }
   }
 }
