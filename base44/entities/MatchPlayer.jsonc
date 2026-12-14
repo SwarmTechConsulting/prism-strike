@@ -1,0 +1,112 @@
+{
+  "type": "object",
+  "name": "MatchPlayer",
+  "description": "One player's line in one match, for career history and per-hero balance stats.",
+  "properties": {
+    "match_id": {
+      "type": "string"
+    },
+    "player_id": {
+      "type": "string",
+      "description": "PlayerProfile id, empty for bots and unlinked players"
+    },
+    "name": {
+      "type": "string"
+    },
+    "team": {
+      "type": "string"
+    },
+    "hero": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "is_bot": {
+      "type": "boolean"
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "win",
+        "loss",
+        "draw"
+      ],
+      "enumColors": [
+        "green",
+        "red",
+        "gray"
+      ]
+    },
+    "kills": {
+      "type": "number",
+      "default": 0
+    },
+    "deaths": {
+      "type": "number",
+      "default": 0
+    },
+    "damage": {
+      "type": "number",
+      "default": 0
+    },
+    "healing": {
+      "type": "number",
+      "default": 0
+    },
+    "ultimates": {
+      "type": "number",
+      "default": 0
+    },
+    "headshot_kills": {
+      "type": "number",
+      "default": 0
+    },
+    "damage_taken": {
+      "type": "number",
+      "default": 0
+    },
+    "mvp": {
+      "type": "boolean"
+    },
+    "mode": {
+      "type": "string"
+    },
+    "map": {
+      "type": "string"
+    },
+    "online": {
+      "type": "boolean"
+    },
+    "game_version": {
+      "type": "string"
+    },
+    "played_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "match_id",
+    "hero",
+    "result"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

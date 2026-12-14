@@ -2,11 +2,26 @@
 
 A full-stack Base44 app: [TanStack Start](https://tanstack.com/start) (React 19, plain JavaScript) with file-based routes, server functions and server routes, server-rendered and hosted by Base44.
 
-## What is in the starter
+## What is in the app
+
+The PrismStrike web hub. Matches run in the Godot PC client (`godot/`); the hub holds accounts,
+careers, leaderboards, per-hero stats and the download links, and the game reports every match to it.
 
 | Route | File |
 | --- | --- |
-| `/` | `src/routes/index.jsx` — a placeholder home page, replaced by the app's own |
+| `/` | `src/routes/_site/index.jsx` — home: download, top players, latest matches, the roster |
+| `/download` | `src/routes/_site/download.jsx` — Linux, Windows and macOS builds from the latest GitHub release |
+| `/leaderboards` | `src/routes/_site/leaderboards.jsx` |
+| `/heroes` | `src/routes/_site/heroes.jsx` — per-hero pick share, win rate and averages (balance) |
+| `/players/$id`, `/matches/$matchId` | public career and scoreboard pages |
+| `/profile` | `src/routes/_authed/profile.jsx` — my career, display name, linked PCs |
+| `/link` | `src/routes/_authed/link.jsx` — approve the code the game shows |
+| `/match` | `src/routes/match.jsx` — the old Three.js browser prototype, kept as unranked practice |
+| `/api/public-routes/game/*` | the game's API: link a PC, report a match (see `godot/docs/hub-api.md`) |
+
+Data: `PlayerProfile`, `GameMatch`, `MatchPlayer` and `GameLink` in `base44/entities/`. Only server
+code writes them (`src/lib/hub.server.js`, `src/lib/server-fns.js`). Test the server logic with
+`npm run test:hub`.
 
 ## Run locally
 

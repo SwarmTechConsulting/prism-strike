@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AuthGateError, requireSignedIn } from "@/components/auth/AuthGate";
+import HubChrome from "@/components/hub/HubChrome";
 
 export const Route = createFileRoute("/_authed")({
   ssr: false,
@@ -9,5 +10,9 @@ export const Route = createFileRoute("/_authed")({
 });
 
 function AuthedLayout() {
-  return <Outlet />;
+  return (
+    <HubChrome>
+      <Outlet />
+    </HubChrome>
+  );
 }
