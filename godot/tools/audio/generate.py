@@ -594,6 +594,196 @@ def _defeat():
 
 
 # ------------------------------------------------------------------ music
+# ------------------------------------------------------------------ weapon feel pass (one sound set per hero weapon)
+# Defined after every older effect, so the shared noise generator gives the older
+# files exactly the same samples as before.
+def _crack(n, lo, d):
+    return hp(n, lo) * env(len(n), 0.0003, d)
+
+
+@sfx("smg")
+def _smg():
+    d = 0.2
+    n = noise(d)
+    crack = _crack(n, 2400, 0.01) * 1.2
+    body = bp(n, 300, 2600) * env(len(n), 0.0008, 0.028) * 1.4
+    thump = sweep(190, 60, d) * env(len(n), 0.0008, 0.022) * 1.2
+    mech = bp(noise(d), 3000, 9000) * env(len(n), 0.0005, 0.004) * 0.5
+    return reverb(soft_clip(crack + body + thump + at(mech, 0.012, len(n)), 2.6), 0.3, 0.1)
+
+
+@sfx("rail")
+def _rail():
+    d = 1.1
+    n = noise(d)
+    crack = _crack(n, 2200, 0.014) * 1.6
+    zap = sweep(5200, 180, d) * env(len(n), 0.0008, 0.12) * 0.8
+    coil = (osc(880, d, shape="saw") * 0.3 + osc(1320, d) * 0.3) * env(len(n), 0.002, 0.25) * 0.25
+    coil = lp(coil, 5000)
+    boom = sweep(95, 32, d) * env(len(n), 0.0008, 0.2) * 1.5
+    body = lp(n, 1100) * env(len(n), 0.001, 0.09) * 1.2
+    return reverb(soft_clip(crack + zap + coil + boom + body, 2.4), 1.6, 0.25)
+
+
+@sfx("ember")
+def _ember():
+    d = 0.4
+    n = noise(d)
+    whoosh = bp(n, 500, 3500) * env(len(n), 0.004, 0.07) * 1.0
+    pop = sweep(420, 90, d) * env(len(n), 0.0008, 0.035) * 1.1
+    crackle = mix(*[at(hp(noise(0.03), 3000) * env(int(0.03 * R), 0.0003, 0.004) * 0.5, 0.03 + 0.027 * i) for i in range(6)])
+    sizzle = bp(n, 4000, 11000) * env(len(n), 0.01, 0.12) * 0.25
+    return reverb(soft_clip(mix(whoosh + pop + sizzle, crackle), 2.0), 0.5, 0.18)
+
+
+@sfx("pistol")
+def _pistol():
+    d = 0.3
+    n = noise(d)
+    crack = _crack(n, 2600, 0.012) * 1.3
+    body = bp(n, 400, 3200) * env(len(n), 0.0008, 0.035) * 1.2
+    thump = sweep(240, 70, d) * env(len(n), 0.0008, 0.03) * 1.1
+    chime = (osc(1760, d) + 0.5 * osc(2640, d)) * env(len(n), 0.001, 0.07) * 0.12
+    return reverb(soft_clip(crack + body + thump + chime, 2.2), 0.45, 0.14)
+
+
+@sfx("rivet")
+def _rivet():
+    d = 0.24
+    n = noise(d)
+    crack = _crack(n, 1800, 0.012)
+    clank = (osc(620, d, shape="square") * 0.2 + osc(1730, d) * 0.25) * env(len(n), 0.0005, 0.03)
+    clank = lp(clank, 6000)
+    body = lp(n, 1500) * env(len(n), 0.0008, 0.03) * 1.3
+    thump = sweep(160, 55, d) * env(len(n), 0.0008, 0.03) * 1.2
+    hiss = bp(noise(d), 3000, 9000) * env(len(n), 0.01, 0.05) * 0.25
+    return reverb(soft_clip(crack + clank + body + thump + hiss, 2.4), 0.35, 0.12)
+
+
+@sfx("shotgun_close")
+def _shotgun_close():
+    d = 0.6
+    n = noise(d)
+    crack = _crack(n, 1500, 0.02) * 1.6
+    body = lp(n, 1600) * env(len(n), 0.001, 0.1) * 1.9
+    thump = sweep(120, 35, d) * env(len(n), 0.0008, 0.12) * 1.8
+    return reverb(soft_clip(crack + body + thump, 3.0), 0.55, 0.15)
+
+
+@sfx("tail_light")
+def _tail_light():
+    d = 0.9
+    n = noise(d)
+    return reverb(lp(n, 900) * env(len(n), 0.01, 0.12) * 0.6, 1.1, 0.7)
+
+
+@sfx("tail_heavy")
+def _tail_heavy():
+    d = 1.4
+    n = noise(d)
+    rumble = lp(n, 500) * env(len(n), 0.01, 0.3) * 0.9 + sweep(70, 30, d) * env(len(n), 0.005, 0.25) * 0.6
+    return reverb(rumble, 1.6, 0.6)
+
+
+@sfx("tail_rail")
+def _tail_rail():
+    d = 1.8
+    n = noise(d)
+    roll = lp(n, 700) * env(len(n), 0.02, 0.45) * 0.8
+    shimmer = (osc(1318, d) + osc(1975, d) * 0.6) * env(len(n), 0.05, 0.5) * 0.08
+    return reverb(roll + shimmer, 2.2, 0.6)
+
+
+@sfx("pump")
+def _pump():
+    a = bp(noise(0.09), 700, 4000) * env(int(0.09 * R), 0.002, 0.02)
+    b = bp(noise(0.1), 1200, 6000) * env(int(0.1 * R), 0.001, 0.015) * 1.1
+    clunk = sweep(260, 120, 0.1) * env(int(0.1 * R), 0.001, 0.02) * 0.6
+    return mix(a, at(b + clunk, 0.13))
+
+
+@sfx("rail_charge")
+def _rail_charge():
+    d = 0.8
+    whine = sweep(300, 2600, d, exp=False) * adsr(int(d * R), 0.05, 0.1, 0.8, 0.25) * 0.25
+    ping = osc(2637, 0.2) * env(int(0.2 * R), 0.001, 0.05) * 0.25
+    return mix(lp(whine, 7000), at(ping, 0.6))
+
+
+@sfx("mag_out")
+def _mag_out():
+    a = bp(noise(0.06), 1500, 7000) * env(int(0.06 * R), 0.0005, 0.01)
+    slide = bp(noise(0.1), 2500, 9000) * adsr(int(0.1 * R), 0.01, 0.04, 0.5, 0.03) * 0.3
+    return mix(a, at(slide, 0.03))
+
+
+@sfx("mag_in")
+def _mag_in():
+    a = bp(noise(0.05), 900, 5000) * env(int(0.05 * R), 0.0005, 0.012) * 1.1
+    b = bp(noise(0.05), 2000, 8000) * env(int(0.05 * R), 0.0005, 0.006) * 0.9
+    return mix(a, at(b, 0.05))
+
+
+@sfx("shell_in")
+def _shell_in():
+    a = bp(noise(0.07), 1200, 6000) * env(int(0.07 * R), 0.0005, 0.012)
+    tink = osc(3100, 0.07) * env(int(0.07 * R), 0.0005, 0.015) * 0.15
+    return a + tink
+
+
+@sfx("low_ammo")
+def _low_ammo():
+    d = 0.09
+    return (osc(1900, d, shape="tri") * 0.5) * env(int(d * R), 0.001, 0.02)
+
+
+@sfx("hit_body")
+def _hit_body():
+    d = 0.09
+    tick = (osc(1900, d, shape="tri") * 0.6 + osc(2850, d) * 0.25) * env(int(d * R), 0.0004, 0.016)
+    thud = lp(noise(d), 1500) * env(int(d * R), 0.0004, 0.01) * 0.5
+    return tick + thud
+
+
+@sfx("hit_head")
+def _hit_head():
+    d = 0.32
+    ding = (osc(2793, d) + 0.6 * osc(4186, d) + 0.25 * osc(5587, d)) * env(int(d * R), 0.0004, 0.08) * 0.45
+    tick = hp(noise(d), 5000) * env(int(d * R), 0.0004, 0.004) * 0.7
+    return ding + tick
+
+
+@sfx("hit_kill")
+def _hit_kill():
+    a = (osc(1046, 0.4, shape="tri") + 0.5 * osc(2093, 0.4)) * env(int(0.4 * R), 0.0005, 0.1) * 0.4
+    b = (osc(1568, 0.5, shape="tri") + 0.4 * osc(3136, 0.5)) * env(int(0.5 * R), 0.0005, 0.14) * 0.45
+    thump = sweep(150, 45, 0.2) * env(int(0.2 * R), 0.0005, 0.05) * 0.9
+    return reverb(mix(a, thump, at(b, 0.06)), 0.7, 0.22)
+
+
+@sfx("bullet_whiz")
+def _whiz():
+    d = 0.22
+    n = bp(noise(d), 1500, 7000)
+    return n * adsr(int(d * R), 0.06, 0.04, 0.5, 0.1) * 0.6
+
+
+
+@sfx("rain_loop")
+def _rain_loop():
+    d = 4.0
+    n = noise(d)
+    hiss = bp(n, 1800, 9000) * 0.35 + lp(n, 700) * 0.25
+    drops = mix(*[at(bp(noise(0.02), 2500, 8000) * env(int(0.02 * R), 0.0003, 0.004) * 0.6, float(t)) for t in np.sort(rng.uniform(0, d - 0.05, 90))])
+    x = pad_to(hiss + pad_to(drops, len(hiss))[: len(hiss)], len(hiss))
+    # crossfade the ends so the loop has no seam
+    k = int(0.4 * R)
+    fade = np.linspace(0, 1, k)
+    x[:k] = x[:k] * fade + x[-k:] * (1 - fade)
+    return x[: len(x) - k]
+
+
+
 def note_hz(midi):
     return 440.0 * 2 ** ((midi - 69) / 12)
 
@@ -731,10 +921,17 @@ MATCH_PROGRESSION = [
 
 
 def main():
+    import sys
+    only = set(sys.argv[1:])  # optional: names of the effects to write (the rest are still rendered, in order)
     for name, fn in SFX.items():
+        if only and name not in only:
+            fn()
+            continue
         x = fade_tail(trim_tail(normalise(np.asarray(fn(), dtype=float), 0.9 if not name.startswith("ui_") else 0.7)), 0.03)
         write_wav(os.path.join(OUT, "sfx", name + ".wav"), x, SFX_RATE)
-    print("wrote %d effects" % len(SFX))
+    print("wrote %d effects" % (len(only) if only else len(SFX)))
+    if only:
+        return
     write_ogg(os.path.join(OUT, "music", "menu.ogg"), render_music(96, 16, MENU_PROGRESSION, "menu"), MUSIC_RATE)
     write_ogg(os.path.join(OUT, "music", "match.ogg"), render_music(128, 16, MATCH_PROGRESSION, "match"), MUSIC_RATE)
     print("wrote 2 music loops")

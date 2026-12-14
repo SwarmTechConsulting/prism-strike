@@ -373,3 +373,176 @@ static func projectile_trail(parent: Node3D, color: Color, size: float) -> void:
 	l.light_energy = 1.5
 	l.omni_range = 4.0
 	parent.add_child(l)
+
+
+# ------------------------------------------------------------------ weapon feel pass
+## Short warm light around the player's gun when it fires (the flash itself is on the viewmodel).
+static func flash_light(parent: Node, at: Vector3, color: Color, size: float) -> void:
+	_light(parent, at, color.lightened(0.4), 1.2 + size * 1.2, 3.0 + size * 2.0, 0.06)
+
+
+## Bullet tracer. A bright streak flies from the muzzle to the hit point at bullet
+## speed while a faint line fades behind it. `style` comes from weapon_feel.json:
+## width, life, length (streak metres), rail (a lingering spiral beam) and ember
+## (a burning bolt with sparks).
+static func tracer(parent: Node, from: Vector3, to: Vector3, color: Color, style: Dictionary) -> void:
+	var length := from.distance_to(to)
+	if length < 0.1:
+		return
+	var dir := (to - from) / length
+	var up := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
+	var width := float(style.get("width", 0.02))
+	var life := float(style.get("life", 0.08))
+	var hot := Color(color.lightened(0.5), 1.0)
+	if style.get("rail", false):
+		_rail_beam(parent, from, to, color, width, life)
+		return
+	# faint full-length line
+	var line := _stretched_box(parent, from, to, width * 0.5, Color(color, 0.35))
+	var lm: StandardMaterial3D = line.material_override
+	var tw := line.create_tween()
+	tw.tween_property(lm, "albedo_color:a", 0.0, life)
+	tw.tween_callback(line.queue_free)
+	# moving streak
+	var streak_len := minf(float(style.get("length", 3.0)), length)
+	var streak := _stretched_box(parent, from, from + dir * streak_len, width * (2.2 if style.get("ember", false) else 1.4), hot)
+	var speed := 380.0 if not style.get("ember", false) else 160.0
+	var travel := maxf(0.02, (length - streak_len) / speed)
+	var tw2 := streak.create_tween()
+	tw2.tween_property(streak, "global_position", to - dir * streak_len * 0.5, travel)
+	tw2.tween_callback(streak.queue_free)
+	if style.get("ember", false):
+		var sparks := _particles(parent, (from + to) * 0.5, clampi(int(length * 0.6), 4, 30), 0.45, additive(), 0.07)
+		sparks.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		sparks.emission_box_extents = Vector3(0.05, 0.05, length * 0.5)
+		sparks.basis = Basis.looking_at(dir, up)
+		sparks.direction = Vector3.UP
+		sparks.spread = 70.0
+		sparks.initial_velocity_min = 0.4
+		sparks.initial_velocity_max = 1.6
+		sparks.gravity = Vector3(0, 1.2, 0)
+		sparks.scale_amount_curve = _fade_curve(0.1)
+		sparks.color_ramp = _color_ramp(Color(1, 0.9, 0.6), color)
+
+
+static func _rail_beam(parent: Node, from: Vector3, to: Vector3, color: Color, width: float, life: float) -> void:
+	var core := _stretched_box(parent, from, to, width, Color(1, 1, 1, 0.95))
+	var halo := _stretched_box(parent, from, to, width * 3.5, Color(color, 0.5))
+	for b: MeshInstance3D in [core, halo]:
+		var m: StandardMaterial3D = b.material_override
+		var tw: Tween = b.create_tween().set_parallel(true)
+		tw.tween_property(b, "scale", Vector3(0.1, 0.1, 1.0), life).set_ease(Tween.EASE_IN)
+		tw.tween_property(m, "albedo_color:a", 0.0, life)
+		tw.chain().tween_callback(b.queue_free)
+	# spiral of motes wound round the beam
+	var length := from.distance_to(to)
+	var dir := (to - from) / length
+	var basis := Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+	var n := clampi(int(length * 2.0), 8, 160)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.09)
+	var qm: StandardMaterial3D = additive().duplicate()
+	qm.vertex_color_use_as_albedo = true
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	q.material = qm
+	mm.mesh = q
+	mm.instance_count = n
+	for i in n:
+		var t := float(i) / n
+		var a := t * length * 2.4
+		var off := basis * Vector3(cos(a) * 0.09, sin(a) * 0.09, 0.0)
+		mm.set_instance_transform(i, Transform3D(Basis(), from + dir * t * length + off))
+		mm.set_instance_color(i, Color(color.lightened(0.3), 0.9))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mmi)
+	var tw := mmi.create_tween()
+	tw.tween_property(mmi, "transparency", 1.0, life * 1.6)
+	tw.tween_callback(mmi.queue_free)
+	_light(parent, from + dir * minf(length, 3.0), color, 3.0, 6.0, life * 0.5)
+
+
+static func _stretched_box(parent: Node, from: Vector3, to: Vector3, width: float, color: Color) -> MeshInstance3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, color.a)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var bm := BoxMesh.new()
+	bm.size = Vector3(width, width, from.distance_to(to))
+	var b := MeshInstance3D.new()
+	b.mesh = bm
+	b.material_override = m
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(b)
+	var d := (to - from).normalized()
+	b.look_at_from_position((from + to) * 0.5, to, Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT)
+	return b
+
+
+static var _decal_albedo: Texture2D
+static var _decal_emission: Texture2D
+
+
+## A scorch-mark decal node, ready to be placed (game.gd keeps a pool of them).
+static func make_decal() -> Decal:
+	if _decal_albedo == null:
+		_decal_albedo = _decal_texture(false)
+		_decal_emission = _decal_texture(true)
+	var d := Decal.new()
+	d.texture_albedo = _decal_albedo
+	d.texture_emission = _decal_emission
+	d.size = Vector3(0.22, 0.2, 0.22)
+	d.normal_fade = 0.4
+	d.upper_fade = 0.05
+	d.lower_fade = 0.05
+	d.cull_mask = 1
+	return d
+
+
+static func place_decal(d: Decal, at: Vector3, normal: Vector3, color: Color) -> void:
+	d.visible = true
+	var up := normal.normalized()
+	var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+	d.global_transform = Transform3D(Basis(side, up, side.cross(up)).rotated(up, randf() * TAU), at)
+	var s := randf_range(0.8, 1.25)
+	d.scale = Vector3(s, 1, s)
+	d.emission_energy = 3.0
+	d.modulate = Color(color.lightened(0.6), 1.0)
+	if d.has_meta("tween"):
+		var old: Tween = d.get_meta("tween")
+		if old and old.is_valid():
+			old.kill()
+	var tw := d.create_tween()
+	d.set_meta("tween", tw)
+	tw.tween_property(d, "emission_energy", 0.0, 1.2).set_ease(Tween.EASE_OUT)
+	tw.tween_property(d, "modulate:a", 0.0, 6.0).set_delay(8.0)
+
+
+## Scorch (dark centre, soft edge) or its glowing hot rim.
+static func _decal_texture(emissive: bool) -> Texture2D:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11 if emissive else 7
+	for y in 64:
+		for x in 64:
+			var p := Vector2(x - 31.5, y - 31.5) / 31.5
+			var r := p.length()
+			var ang := atan2(p.y, p.x)
+			var jag := 0.85 + 0.15 * sin(ang * 7.0 + 1.3) * sin(ang * 3.0)
+			if emissive:
+				var ring := clampf(1.0 - absf(r - 0.22 * jag) / 0.12, 0.0, 1.0)
+				img.set_pixel(x, y, Color(1, 1, 1, 1) * pow(ring, 2.0))
+			else:
+				var hole := 1.0 if r < 0.12 else 0.0
+				var soot := clampf(1.0 - r / (0.9 * jag), 0.0, 1.0)
+				var a := clampf(pow(soot, 1.4) * 0.85 + hole, 0.0, 1.0) * (0.85 + rng.randf() * 0.15)
+				var v := 0.06 if r < 0.12 else 0.12
+				img.set_pixel(x, y, Color(v, v * 0.95, v * 1.1, a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)

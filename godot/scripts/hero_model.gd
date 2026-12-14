@@ -64,6 +64,7 @@ func _build(model: Node3D, yaw_offset_deg: float) -> void:
 	# Most generators export models facing +Z; turn them to face -Z.
 	root.rotation_degrees.y = 180.0 + yaw_offset_deg
 	_collect_meshes(model)
+	_upgrade_materials()
 	anim = _find_anim(model)
 	if anim:
 		var names: Array = Array(anim.get_animation_list())
@@ -184,6 +185,43 @@ func flash(color: Color, strength: float, time := 0.16) -> void:
 func set_dissolve(amount: float) -> void:
 	for m in _meshes:
 		m.transparency = amount
+
+
+## PBR pass on the imported materials: a fine plastic grain and clear coat on the
+## pearl armour, woven fabric on the undersuit, brushed metal on guns and trim,
+## and a soft rim so heroes read against bright skies. Materials are shared by
+## every copy of a hero, so each is upgraded once.
+func _upgrade_materials() -> void:
+	for mi in _meshes:
+		if not (mi is MeshInstance3D) or mi.mesh == null:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if m == null or m.has_meta("ps_pbr"):
+				continue
+			m.set_meta("ps_pbr", true)
+			var n := m.resource_name
+			if n in ["PS_glow", "PS_visor"]:
+				m.emission_energy_multiplier = maxf(m.emission_energy_multiplier, 2.5)
+				continue
+			if n == "PS_pearl":
+				MaterialLibrary.apply(m, "pearl", 0.35, false)
+				m.albedo_texture = null  # keep the pearl white; only the grain and sheen
+				m.clearcoat_enabled = true
+				m.clearcoat = 0.7
+				m.clearcoat_roughness = 0.2
+				m.roughness = 0.6
+			elif n in ["PS_gun", "PS_trim"]:
+				MaterialLibrary.apply(m, "metal", 0.3, false)
+				m.metallic = maxf(m.metallic, 0.45)
+				m.roughness = 0.9
+			else:
+				MaterialLibrary.apply(m, "suit", 0.12, false)
+				m.normal_scale = 0.6
+				m.roughness = 1.0
+			m.rim_enabled = true
+			m.rim = 0.25
+			m.rim_tint = 0.6
 
 
 func _collect_meshes(n: Node) -> void:

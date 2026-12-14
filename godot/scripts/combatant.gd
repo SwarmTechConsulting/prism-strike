@@ -30,6 +30,7 @@ const SHOT_MASK := 1 | 2
 var game: Node
 var hero: Dictionary
 var weapon: Dictionary
+var feel: Dictionary  # data/weapon_feel.json: recoil, tracer, sound (looks and feel only)
 var team := "blue"
 var display_name := ""
 var is_player := false
@@ -93,6 +94,7 @@ func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> voi
 	game = p_game
 	hero = HeroDB.get_hero(hero_id)
 	weapon = hero.get("weapon", {})
+	feel = HeroDB.get_feel(hero_id)
 	team = p_team
 	display_name = p_name
 	max_hp = float(hero.get("hp", 150))
@@ -335,6 +337,17 @@ func start_reload() -> void:
 		return
 	reload_t = float(weapon.get("reload", 1.5))
 	game.play_sfx_local("reload_start", global_position + Vector3(0, 1.2, 0), -6.0)
+	on_reload()
+
+
+## Hook for the player's reload animation.
+func on_reload() -> void:
+	pass
+
+
+## Where tracers leave the gun. The player overrides this with the viewmodel's muzzle.
+func muzzle_point(origin: Vector3, dir: Vector3) -> Vector3:
+	return origin + dir * 0.6 - Vector3(0, 0.15, 0)
 
 
 func fire() -> void:
@@ -349,8 +362,8 @@ func fire() -> void:
 		# Online client: draw the tracers now; the host repeats the shot with the same seed and deals the damage.
 		resolve_shot(origin, dir, shot_seed, spread_mult(), -1, 0, false)
 		game.net.send_fire(origin, dir, shot_seed, spread_mult())
-	game.play_sfx(weapon.get("type", "auto"), origin, 0.0, true)
-	game.muzzle_fx(self, origin + dir * 0.7 - Vector3(0, 0.15, 0), dir, Color(hero.get("glow", "#ffffff")))
+	game.play_sfx(feel.get("sound", weapon.get("type", "auto")), origin, 0.0, true)
+	game.muzzle_fx(self, muzzle_point(origin, dir) + dir * 0.1, dir, Color(hero.get("glow", "#ffffff")))
 	if model:
 		model.on_fired()
 	on_fired()
@@ -409,7 +422,7 @@ func resolve_shot(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float
 				dmg *= HEADSHOT_MULT
 			victim.take_damage(dmg, self, head)
 		if i == 0 or pellets <= 3:
-			game.spawn_tracer(origin + d * 0.6 - Vector3(0, 0.15, 0), end, tracer_color, exclude_peer)
+			game.spawn_tracer(muzzle_point(origin, d), end, tracer_color, exclude_peer, feel.get("tracer", {}))
 
 
 ## Distance along a ray to a body capsule standing at `feet` (radius 0.45, 1.8 tall), or -1 on a miss.

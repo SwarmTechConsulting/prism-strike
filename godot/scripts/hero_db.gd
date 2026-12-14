@@ -5,6 +5,8 @@ extends Node
 var heroes: Dictionary = {}
 var classes: Dictionary = {}
 var modes: Dictionary = {}
+## How each hero's weapon feels (viewmodel, recoil, tracer, sound): data/weapon_feel.json.
+var feel: Dictionary = {}
 
 ## Hero select order: fighters, mages, healers.
 const PLAYABLE := ["bulwark", "nova", "prism", "cinder", "aegis", "gearwork"]
@@ -17,10 +19,15 @@ func _ready() -> void:
 		heroes[h["id"]] = h
 	for m in _load_json("res://data/modes.json").get("modes", []):
 		modes[m["id"]] = m
+	feel = _load_json("res://data/weapon_feel.json")
 
 
 func get_hero(id: String) -> Dictionary:
 	return heroes.get(id, heroes.get("bulwark", {}))
+
+
+func get_feel(hero_id: String) -> Dictionary:
+	return feel.get(hero_id, feel.get("bulwark", {}))
 
 
 func get_mode(id: String) -> Dictionary:

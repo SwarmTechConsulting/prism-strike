@@ -34,10 +34,16 @@ var vsync := true
 var fps_cap := 0  # index into FPS_CAPS, 0 = unlimited
 var quality := 2  # index into QUALITY_NAMES
 var render_scale := 1.0
+# atmosphere (scripts/maps/atmosphere.gd)
+var time_of_day := 0  # index into Atmosphere.TIME_NAMES, 0 = the map's own look
+var weather := 1  # 0 clear, 1 ambient life (petals, motes, traffic), 2 rain on outdoor maps
+var volumetric_fog := true  # High and Ultra only
+var decals := 2  # bullet marks: 0 off, 1 low, 2 high
 # gameplay
 var bot_difficulty := "normal"
 var damage_numbers := true
 var crosshair_color := "White"
+var screen_shake := 1.0
 # match setup (the menus' map and mode pick)
 var map_id := "lumen_terrace"
 var mode_id := "tdm"
@@ -63,6 +69,7 @@ func _ready() -> void:
 func _keys() -> Array[String]:
 	return ["sensitivity", "scoped_sensitivity", "invert_y", "fov", "master_volume", "music_volume",
 		"sfx_volume", "ui_volume", "window_mode", "vsync", "fps_cap", "quality", "render_scale",
+		"time_of_day", "weather", "volumetric_fog", "decals", "screen_shake",
 		"bot_difficulty", "damage_numbers", "crosshair_color", "map_id", "mode_id", "telemetry"]
 
 
@@ -77,6 +84,9 @@ func load_settings() -> void:
 	quality = clampi(quality, 0, QUALITY_NAMES.size() - 1)
 	window_mode = clampi(window_mode, 0, WINDOW_MODES.size() - 1)
 	fps_cap = clampi(fps_cap, 0, FPS_CAPS.size() - 1)
+	time_of_day = clampi(time_of_day, 0, 3)
+	weather = clampi(weather, 0, 2)
+	decals = clampi(decals, 0, 2)
 	if not bot_difficulty in DIFFICULTIES:
 		bot_difficulty = "normal"
 	if not CROSSHAIR_COLORS.has(crosshair_color):
