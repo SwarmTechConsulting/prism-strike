@@ -8,6 +8,7 @@ extends Node3D
 ## countdown -> playing (Esc pauses) -> ended (results screen).
 ## Screenshot flags: --screenshot=out.png with --screen=title|match|select|settings|pause|results,
 ## --hero=<id> for an in-match shot, or --view=x,y,z,tx,ty,tz for a fixed map camera.
+## --time=golden|dusk|night and --weather=0|1|2 pick the atmosphere for a shot.
 ##
 ## Online (scripts/net/): one player hosts and this node runs the real match on
 ## their machine; on clients it only mirrors the host. `authority` says which.
@@ -68,6 +69,8 @@ var _wait_players := 0  # --wait-players=N: a headless host starts once N player
 var _quitting := false
 var _net_node: NetMatch
 var _map_root: Node3D
+var _decals: Array[Decal] = []
+var atmosphere: Atmosphere
 var _lineup := {"blue": [], "red": []}  # --blue= / --red= hero picks for autotest balance sims
 static var _cli_net_done := false  # --host / --join only apply to the first launch, not to scene reloads
 
@@ -101,6 +104,10 @@ func _ready() -> void:
 			want_map = arg.get_slice("=", 1)
 		elif arg.begins_with("--mode="):
 			want_mode = arg.get_slice("=", 1)
+		elif arg.begins_with("--time="):  # screenshots: golden | dusk | night (not saved)
+			Settings.time_of_day = maxi(0, Atmosphere.TIMES.find(arg.get_slice("=", 1)))
+		elif arg.begins_with("--weather="):  # 0 clear, 1 ambient life, 2 rain (not saved)
+			Settings.weather = clampi(int(arg.get_slice("=", 1)), 0, 2)
 		elif arg.begins_with("--blue=") or arg.begins_with("--red="):
 			# balance sims: --blue=prism --red=cinder,aegis fixes those heroes; open roles stay random
 			_lineup[arg.get_slice("=", 0).trim_prefix("--")] = Array(arg.get_slice("=", 1).split(",", false))
@@ -191,6 +198,8 @@ func _reload(hero: String, screen := "") -> void:
 
 func _apply_graphics() -> void:
 	Settings.apply_graphics(get_viewport(), _env, _sun)
+	if atmosphere and is_instance_valid(atmosphere):
+		atmosphere.apply()
 	if player and player.camera:
 		player.camera.fov = Settings.fov
 
@@ -250,6 +259,9 @@ func load_map(id: String) -> void:
 		remove_child(_map_root)
 		_map_root.free()
 	_health_packs.clear()
+	for d in _decals:
+		d.queue_free()
+	_decals.clear()
 	_env = null
 	_sun = null
 	map_id = id
@@ -266,6 +278,9 @@ func load_map(id: String) -> void:
 			_env = n.environment
 		elif n is DirectionalLight3D and n.shadow_enabled and _sun == null:
 			_sun = n
+	atmosphere = Atmosphere.new()
+	atmosphere.setup(map, _map_root)
+	_map_root.add_child(atmosphere)
 	_spectator.look_at_from_position(map.overview[0], map.overview[1], Vector3.UP)
 	_apply_graphics()
 
@@ -350,6 +365,8 @@ func start_match(hero_id: String) -> void:
 	rules.start()
 	if _autotest:
 		state = "playing"
+		if player:
+			player.autopilot = Autopilot.new(player)  # --autotest --hero=<id>: a player that plays itself
 	else:
 		# 3, 2, 1, FIGHT: everyone is frozen in their spawn room until it ends
 		state = "countdown"
@@ -533,10 +550,12 @@ func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, l
 
 
 func local_hit_feedback(victim_pos: Vector3, amount: float, head: bool, lethal: bool) -> void:
-	hud.hit_marker(head, lethal)
+	hud.hit_marker(head, lethal, amount)
 	if Settings.damage_numbers:
 		_damage_number(victim_pos + Vector3(randf_range(-0.4, 0.4), 2.1, randf_range(-0.4, 0.4)), amount, head)
-	play_ui("kill" if lethal else ("headshot" if head else "hit"))
+	play_ui("hit_kill" if lethal else ("hit_head" if head else "hit_body"))
+	if player and player.viewmodel and lethal:
+		player.add_shake(0.25)
 
 
 func local_hurt_feedback(amount: float, from: Vector3) -> void:
@@ -710,7 +729,7 @@ func set_pack_ready(index: int, ready: bool) -> void:
 
 
 # ------------------------------------------------------------------ effects
-const MAX_VOICES := 24
+const MAX_VOICES := 32
 var _voices := 0
 var _headless := DisplayServer.get_name() == "headless"  # no audio device in CI or smoke tests
 
@@ -745,6 +764,25 @@ func play_sfx_local(sound: String, at: Vector3, volume_db := 0.0, loud := false)
 		_voices -= 1
 		p.queue_free())
 	p.play()
+	# gunshots carry a long, dark tail that reaches across the map
+	var tail: String = Sfx.TAILS.get(sound, "")
+	if tail != "" and _voices < MAX_VOICES:
+		var t := AudioStreamPlayer3D.new()
+		t.stream = Sfx.get_stream(tail)
+		t.bus = "SFX"
+		t.volume_db = volume_db - 4.0
+		t.pitch_scale = p.pitch_scale
+		t.unit_size = 40.0
+		t.max_distance = 220.0
+		t.attenuation_filter_cutoff_hz = 2500.0
+		t.attenuation_filter_db = -18.0
+		t.position = at
+		add_child(t)
+		_voices += 1
+		t.finished.connect(func():
+			_voices -= 1
+			t.queue_free())
+		t.play()
 
 
 func play_ui(sound: String) -> void:
@@ -758,14 +796,36 @@ func _listener_distance(at: Vector3) -> float:
 
 # ------------------------------------------------------------------ vfx hooks
 func muzzle_fx(c: Combatant, at: Vector3, dir: Vector3, color: Color) -> void:
-	if fx_enabled and (c == player or _listener_distance(at) < 70.0):
-		Vfx.muzzle_flash(self, at, dir, color, c.weapon.get("type", "") in ["shotgun", "sniper"])
+	if not fx_enabled:
+		return
+	var big: bool = c.weapon.get("type", "") in ["shotgun", "sniper"]
+	if c == player and player.viewmodel and player.viewmodel.visible:
+		# the viewmodel draws its own flash on the barrel; light the room around the player
+		Vfx.flash_light(self, at, color, float(c.feel.get("flash", 1.0)))
+	elif _listener_distance(at) < 70.0:
+		Vfx.muzzle_flash(self, at, dir, color, big)
 
 
 func impact_fx(at: Vector3, normal: Vector3, color: Color) -> void:
 	if fx_enabled and _listener_distance(at) < 60.0:
 		Vfx.impact(self, at, normal, color)
+		_decal(at, normal, color)
 		play_sfx_local("impact", at, -10.0)
+
+
+## Scorch marks where shots land: a small pool, oldest reused first.
+func _decal(at: Vector3, normal: Vector3, color: Color) -> void:
+	if Settings.decals <= 0:
+		return
+	var cap: int = [0, 40, 120][clampi(Settings.decals, 0, 2)]
+	var d: Decal
+	if _decals.size() < cap:
+		d = Vfx.make_decal()
+		add_child(d)
+	else:
+		d = _decals.pop_front()
+	_decals.append(d)
+	Vfx.place_decal(d, at, normal, color)
 
 
 func trail_fx(c: Combatant, color: Color, life: float) -> void:
@@ -824,11 +884,25 @@ func _damage_number(at: Vector3, amount: float, head: bool) -> void:
 	tw.chain().tween_callback(l.queue_free)
 
 
-func spawn_tracer(from: Vector3, to: Vector3, color: Color, exclude_peer := 0) -> void:
+func spawn_tracer(from: Vector3, to: Vector3, color: Color, exclude_peer := 0, style := {}) -> void:
 	if net and authority:
-		net.fx("line", [from, to, color, 0.03, 0.12], exclude_peer)
-	if not _headless:
+		net.fx("tracer", [from, to, color, style], exclude_peer)
+	_tracer_local(from, to, color, style)
+
+
+func _tracer_local(from: Vector3, to: Vector3, color: Color, style: Dictionary) -> void:
+	if _headless:
+		return
+	if fx_enabled:
+		Vfx.tracer(self, from, to, color, style)
+	else:
 		_spawn_line(from, to, color, 0.03, 0.12)
+	# a shot that passes close to your head whizzes by
+	if player and player.alive and from.distance_to(player.global_position) > 3.0:
+		var head := player.global_position + Vector3(0, Combatant.EYE_HEIGHT, 0)
+		var pts := Geometry3D.get_closest_point_to_segment(head, from, to)
+		if pts.distance_to(head) < 2.2 and to.distance_to(head) > 1.0:
+			play_sfx_local("bullet_whiz", pts, -4.0)
 
 
 func spawn_ring(at: Vector3, color: Color, radius: float) -> void:
@@ -1162,6 +1236,8 @@ func play_fx(kind: String, args: Array) -> void:
 		"line":
 			if not _headless:
 				_spawn_line(args[0], args[1], args[2], args[3], args[4])
+		"tracer":
+			_tracer_local(args[0], args[1], args[2], args[3] if args.size() > 3 else {})
 		"ring":
 			spawn_ring(args[0], args[1], args[2])
 		"sfx":

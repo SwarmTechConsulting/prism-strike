@@ -89,6 +89,8 @@ func position_at(c: Combatant, at_tick: int) -> Vector3:
 
 
 func _send_snapshot() -> void:
+	if Net.via_invite:
+		Net.invite.prune_closed()
 	var rows := []
 	for c in game.combatants:
 		rows.append([c.net_id, c.global_position, c.rotation.y, c.hp, c.shield, c.alive, c.ult_charge,
@@ -173,7 +175,7 @@ func _fire(origin: Vector3, dir: Vector3, shot_seed: int, spread_m: float, at_ti
 	var rewind := clampi(at_tick, tick - REWIND_MAX, tick)
 	c.resolve_shot(c.aim_origin(), c.aim_direction(), shot_seed, clampf(spread_m, 0.4, 1.0), rewind, c.peer_id)
 	c.fire_cd = float(c.weapon.get("cooldown", 0.5))
-	game.play_sfx(c.weapon.get("type", "auto"), c.aim_origin(), 0.0, true, c.peer_id)
+	game.play_sfx(c.feel.get("sound", c.weapon.get("type", "auto")), c.aim_origin(), 0.0, true, c.peer_id)
 
 
 ## Client: E or Q pressed. Movement parts (the Ram Plate dash) are predicted here;
@@ -312,6 +314,8 @@ func _end(blue: int, red: int, elapsed: float) -> void:
 # ------------------------------------------------------------------ effects
 ## Cosmetic events go to every client except `exclude` (the shooter, who drew it already).
 func fx(kind: String, args: Array, exclude := 0) -> void:
+	if Net.via_invite:
+		Net.invite.prune_closed()
 	for peer in multiplayer.get_peers():
 		if peer != exclude:
 			_fx.rpc_id(peer, kind, args)

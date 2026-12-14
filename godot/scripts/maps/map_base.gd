@@ -517,7 +517,11 @@ func _glow_mat(color: Color, energy: float, alpha := 1.0) -> StandardMaterial3D:
 
 
 func _textured(m: StandardMaterial3D, name: String, metres: float) -> void:
-	# World-space triplanar mapping, so panels line up across neighbouring pieces.
+	# CC0 PBR sets from art/materials/ when present (tools/materials/fetch_cc0.py),
+	# else the generated textures. World-space triplanar mapping either way, so
+	# panels line up across neighbouring pieces.
+	if MaterialLibrary.apply(m, name, metres, true, name == "metal"):
+		return
 	m.albedo_texture = load(TEX + name + "_albedo.png")
 	m.normal_enabled = true
 	m.normal_texture = load(TEX + name + "_normal.png")
@@ -535,10 +539,10 @@ func _mat(kind: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	match kind:
 		"floor":
-			_textured(m, "floor", 4.0)
+			_textured(m, "floor", 12.0)
 			m.albedo_color = Color("ebe8f2")
 		"panel":
-			_textured(m, "panel", 4.0)
+			_textured(m, "panel", 9.0)
 			m.albedo_color = Color("fbf8ff")
 			m.metallic = 0.1
 			m.clearcoat_enabled = true
@@ -580,12 +584,16 @@ func _mat(kind: String) -> StandardMaterial3D:
 			m.roughness = 0.8
 		# indoor neon set (Neon Vault)
 		"dark_floor":
-			_textured(m, "floor", 3.0)
-			m.albedo_color = Color("47406a")
-			m.roughness = 0.3
+			if MaterialLibrary.has("terrazzo"):
+				_textured(m, "terrazzo", 3.0)
+				m.albedo_color = Color("8a80b8")
+			else:
+				_textured(m, "floor", 3.0)
+				m.albedo_color = Color("47406a")
+			m.roughness = 0.9
 			m.metallic = 0.3
 		"dark_panel":
-			_textured(m, "panel", 4.0)
+			_textured(m, "panel", 9.0)
 			m.albedo_color = Color("524a7a")
 			m.metallic = 0.35
 			m.clearcoat_enabled = true

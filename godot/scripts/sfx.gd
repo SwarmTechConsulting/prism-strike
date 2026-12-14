@@ -8,6 +8,12 @@ extends RefCounted
 const RATE := 22050
 const FOLDER := "res://art/audio/sfx/"
 
+## Gunshots that also play a long distance tail (see game.play_sfx_local).
+const TAILS := {
+	"shotgun_close": "tail_heavy", "shotgun": "tail_heavy", "smg": "tail_light", "rail": "tail_rail",
+	"sniper": "tail_rail", "ember": "tail_light", "pistol": "tail_light", "rivet": "tail_light", "auto": "tail_light",
+}
+
 static var _cache := {}
 
 

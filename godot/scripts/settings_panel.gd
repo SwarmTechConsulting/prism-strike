@@ -137,6 +137,12 @@ func _build_video(page: VBoxContainer) -> void:
 	_choice(page, "Quality preset", "quality", Settings.QUALITY_NAMES)
 	_slider(page, "Render scale", "render_scale", 0.5, 1.0, 0.05, func(v): return "%d%%" % int(round(v * 100)))
 	UiKit.label(page, "Low turns off shadows' soft edges, ambient occlusion and reflections for older GPUs and laptops. Render scale below 100% upscales with AMD FSR.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_section(page, "ATMOSPHERE")
+	_choice(page, "Time of day", "time_of_day", Atmosphere.TIME_NAMES)
+	_choice(page, "Weather and ambient life", "weather", Atmosphere.WEATHER_NAMES)
+	_toggle(page, "Volumetric fog (High and Ultra)", "volumetric_fog")
+	_choice(page, "Bullet marks", "decals", ["Off", "Low", "High"])
+	UiKit.label(page, "Time of day relights every map. Ambient life adds drifting petals, light motes, air traffic and stage lights; Rain soaks the outdoor maps. Clear turns these extras off for the most frames.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _build_gameplay(page: VBoxContainer) -> void:
@@ -145,6 +151,7 @@ func _build_gameplay(page: VBoxContainer) -> void:
 	_section(page, "HUD")
 	_toggle(page, "Damage numbers", "damage_numbers")
 	_choice(page, "Crosshair colour", "crosshair_color", Settings.CROSSHAIR_COLORS.keys(), Settings.CROSSHAIR_COLORS.keys())
+	_slider(page, "Screen shake", "screen_shake", 0.0, 1.0, 0.05, func(v): return "%d%%" % int(round(v * 100)))
 	_section(page, "PRIVACY")
 	_toggle(page, "Share crash reports and match stats", "telemetry")
 	UiKit.label(page, "Sends crash and error reports, plus anonymous per-hero match stats (hero, kills, damage, healing, win or loss) that we use to balance heroes. No names, chat or account details. Turn it off and nothing is sent.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

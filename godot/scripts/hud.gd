@@ -54,6 +54,9 @@ var _countdown: Label
 var _hurt_dirs: Array = []  # [world position of attacker, time left]
 var _hit_t := 0.0
 var _hit_color := Color.WHITE
+var _hit_max := 0.2
+var _hit_size := 0.0
+var _gap_shown := 6.0
 var _flash_a := 0.0
 var _ult_was_ready := false
 var _streak := 0
@@ -527,6 +530,15 @@ func _draw_crosshair() -> void:
 	var arm := 9.0
 	var col := Settings.crosshair()
 	var shadow := Color(0, 0, 0, 0.5)
+	var pl: Player = game.player
+	if pl and pl.camera:
+		# the gap shows the real spread: it opens while firing, moving or jumping
+		var px_per := (get_viewport().get_visible_rect().size.y * 0.5) / tan(deg_to_rad(pl.camera.fov) * 0.5)
+		_gap_shown = lerpf(_gap_shown, clampf(4.0 + pl.current_spread() * px_per, 4.0, 90.0), 0.35)
+		gap = _gap_shown
+		if pl.aiming and pl.weapon.get("zoom", false) and pl.camera.fov < Settings.fov * 0.6:
+			_draw_scope(c)
+			return
 	for seg in [[Vector2(-gap - arm, 0), Vector2(-gap, 0)], [Vector2(gap, 0), Vector2(gap + arm, 0)], [Vector2(0, -gap - arm), Vector2(0, -gap)], [Vector2(0, gap), Vector2(0, gap + arm)]]:
 		c.draw_line(seg[0] + Vector2(1, 1), seg[1] + Vector2(1, 1), shadow, 2.0)
 		c.draw_line(seg[0], seg[1], col, 2.0)
@@ -539,16 +551,52 @@ func _draw_crosshair() -> void:
 			var to: Vector3 = d[0] - p.global_position
 			var ang := atan2(fwd.x * to.z - fwd.z * to.x, fwd.x * to.x + fwd.z * to.z)
 			c.draw_arc(Vector2.ZERO, 110.0, ang - PI / 2 - 0.3, ang - PI / 2 + 0.3, 20, Color(1, 0.25, 0.4, d[1] * 0.9), 7.0, true)
-	if _hit_t > 0.0:
-		var s := 16.0 if _hit_color != Color.WHITE else 13.0
-		var i := 6.0
-		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			c.draw_line(d * i, d * s, Color(_hit_color, minf(1.0, _hit_t * 6.0)), 3.0, true)
+	_draw_hit_marker(c)
+
+
+func _draw_hit_marker(c: Control) -> void:
+	if _hit_t <= 0.0:
+		return
+	# pops out then settles; bigger for heavier hits, a red X for a kill
+	var age := _hit_max - _hit_t
+	var pop := 1.0 + 0.5 * exp(-age * 30.0)
+	var s := (16.0 if _hit_color != Color.WHITE else 12.0 + _hit_size * 6.0) * pop
+	var i := 5.0 + 2.0 * pop
+	var a := minf(1.0, _hit_t * 6.0)
+	var w := 4.0 if _hit_color == UiKit.RED else 3.0
+	for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		c.draw_line(d * i + Vector2(1, 1), d * s + Vector2(1, 1), Color(0, 0, 0, 0.45 * a), w + 1.0, true)
+		c.draw_line(d * i, d * s, Color(_hit_color, a), w, true)
+
+
+## Longview Rail scope: dark ring, fine cross and a charge arc.
+func _draw_scope(c: Control) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var r := vp.y * 0.42
+	var dark := Color(0.02, 0.01, 0.05, 0.92)
+	# mask outside the lens
+	c.draw_arc(Vector2.ZERO, r + vp.x * 0.5, 0, TAU, 96, dark, vp.x, false)
+	c.draw_arc(Vector2.ZERO, r, 0, TAU, 128, Color(0.7, 0.6, 1.0, 0.8), 3.0, true)
+	var line := Color(1, 1, 1, 0.75)
+	c.draw_line(Vector2(-r, 0), Vector2(-14, 0), line, 1.5)
+	c.draw_line(Vector2(14, 0), Vector2(r, 0), line, 1.5)
+	c.draw_line(Vector2(0, 14), Vector2(0, r), line, 1.5)
+	c.draw_line(Vector2(0, -r), Vector2(0, -14), line, 1.0)
+	for k in range(1, 5):
+		c.draw_line(Vector2(-6, 30.0 * k), Vector2(6, 30.0 * k), line, 1.0)
+	c.draw_circle(Vector2.ZERO, 2.0, Settings.crosshair())
+	var p: Combatant = game.player
+	var cd := float(p.weapon.get("cooldown", 1.0))
+	var ready := 1.0 - clampf(p.fire_cd / maxf(cd, 0.01), 0.0, 1.0)
+	c.draw_arc(Vector2.ZERO, r - 14.0, -PI / 2, -PI / 2 + TAU * ready, 64, Color(UiKit.CYAN, 0.8), 4.0, true)
+	_draw_hit_marker(c)
 
 
 # ------------------------------------------------------------------ events
-func hit_marker(head: bool, lethal: bool) -> void:
-	_hit_t = 0.18 if not lethal else 0.35
+func hit_marker(head: bool, lethal: bool, amount := 10.0) -> void:
+	_hit_t = 0.2 if not lethal else 0.4
+	_hit_max = _hit_t
+	_hit_size = clampf(amount / 40.0, 0.0, 1.0)
 	_hit_color = UiKit.RED if lethal else (UiKit.GOLD if head else Color.WHITE)
 
 
