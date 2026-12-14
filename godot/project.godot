@@ -13,6 +13,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 HeroDB="*res://scripts/hero_db.gd"
+Net="*res://scripts/net/net.gd"
 
 [display]
 

@@ -45,6 +45,32 @@ To capture a screenshot (needs a display): `-- --screenshot=out.png` shows hero 
 
 Put a model at `art/heroes/<hero_id>.glb` and that hero uses it in place of the placeholder capsule. See [art/heroes/README.md](art/heroes/README.md) for scale, facing and animation names.
 
+## Online play (player-hosted)
+
+One player hosts and everyone else joins them. There are no dedicated servers and no third-party relay, and it works the same on Windows, macOS and Linux (Godot's built-in ENet and UPnP).
+
+1. **Host:** on the hero select screen, type a name in the **Play online** panel and click **Host a game**. The panel shows the address friends should use. On a home network the game also asks the router to open UDP port 7777 (UPnP); if the router refuses, forward UDP 7777 to the host PC by hand for internet play. The first time, Windows may ask to let PrismStrike through the firewall.
+2. **Join:** pick the host from **Games on your network**, or type their address (`IP` or `IP:port`) and click **Join**.
+3. Everyone picks a hero (click a hero card), optionally switches team, and the host clicks **Start match**. Bots fill every empty slot up to 3v3 and cover the roles the humans left open.
+4. Players can join a match in progress: they take over a bot (and its hero). If someone leaves, a bot takes their slot back. After the match the host's **Play again** returns everyone to the lobby.
+
+How it works (`scripts/net/`):
+
+- `net.gd` (autoload `Net`): connection, lobby, LAN discovery beacon (UDP 7778), UPnP.
+- `net_match.gd`: in-match traffic. The host runs the real match (bots, damage, abilities, projectiles, health packs, score, clock) and sends snapshots at 30 Hz. Each client moves its own hero locally for instant response and sends its position and aim every tick; shots and abilities go to the host as requests. The host resolves a client's shots against where targets were on that client's screen (lag compensation, up to 500 ms), using the same pellet seed so tracers match. Other players are drawn 100 ms behind the newest snapshot, interpolated.
+- `net_puppet.gd`: a combatant this machine does not simulate (a remote human on the host; everyone else on a client).
+- `lobby_panel.gd`: the small Play online panel. It is self-contained so the menu redesign can restyle or move it.
+
+Command line (handy for testing two copies on one PC): `-- --host[=port]`, `-- --join=address[:port]`, `-- --name=Sam`, `-- --hero=nova`.
+
+## Headless online test
+
+A host and a client play a real-time match on localhost, each driven by an autopilot through the normal inputs, with bots in the other slots. A third copy joins mid-match (taking a bot's slot) and leaves again. It passes when every copy reports PASS, the host credits the client's lag-compensated hits, and host and client agree on the final score:
+
+```sh
+godot/tools/net_test.sh 60   # seconds of match time; set GODOT=/path/to/godot if needed
+```
+
 ## Hero data
 
 `data/heroes.json` and `data/modes.json` are exported from `src/lib/game/heroes.js` and `modes.js`, so the web hub and the game read the same numbers. Re-export after changing the JavaScript:
