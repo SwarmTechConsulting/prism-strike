@@ -66,6 +66,7 @@ var deaths := 0
 var damage_dealt := 0.0
 
 var visual: Node3D
+var model: HeroModel  # real hero model, when art/heroes/<id>.glb exists
 var _body_mesh: MeshInstance3D
 var _shape: CollisionShape3D
 
@@ -155,6 +156,13 @@ func _build_body() -> void:
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	ring.material_override = rmat
 	visual.add_child(ring)
+
+	# Real model from art/heroes/ replaces the capsule, plate and visor; the team ring stays.
+	model = HeroModel.try_load(hero.get("id", ""), float(hero.get("model_yaw", 0.0)))
+	if model:
+		for n in [_body_mesh, plate, visor]:
+			n.visible = false
+		visual.add_child(model.root)
 
 
 # ------------------------------------------------------------------ aim hooks
@@ -257,6 +265,8 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 		slide_t = 0.0
 
 	move_and_slide()
+	if model:
+		model.play_for_speed(Vector2(velocity.x, velocity.z).length())
 
 
 func _try_mantle(wish: Vector3) -> void:
