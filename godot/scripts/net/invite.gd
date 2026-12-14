@@ -110,7 +110,52 @@ func connected() -> bool:
 	return rtc != null and rtc.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
+## Removes a peer from the WebRTC peer, which reports it as disconnected.
+func drop(id: int) -> void:
+	if rtc and rtc.has_peer(id):
+		rtc.remove_peer(id)
+	_pending.erase(id)
+
+
+## True when peer `id` is connected and every data channel to it is open.
+func peer_open(id: int) -> bool:
+	if rtc == null or not rtc.has_peer(id):
+		return false
+	var info: Dictionary = rtc.get_peer(id)
+	if not info.get("connected", false):
+		return false
+	for ch in info.get("channels", []):
+		if ch == null or ch.get_ready_state() != WebRTCDataChannel.STATE_OPEN:
+			return false
+	return true
+
+
+## Drops peers whose connection or data channels are closing, before the next send
+## writes into a closed channel (WebRTCMultiplayerPeer only notices on its own poll,
+## and the WebRTC library closes channels on its own thread). Runs before NetMatch.
+func _prune() -> void:
+	if rtc == null:
+		return
+	var peers := rtc.get_peers()
+	for id in peers:
+		var info: Dictionary = peers[id]
+		var conn: WebRTCPeerConnection = info.get("connection")
+		var gone := conn == null or conn.get_connection_state() > WebRTCPeerConnection.STATE_CONNECTED
+		if not gone and info.get("connected", false):
+			for ch in info.get("channels", []):
+				if ch == null or ch.get_ready_state() >= WebRTCDataChannel.STATE_CLOSING:
+					gone = true
+					break
+		if gone:
+			drop(id)
+
+
+func _physics_process(_delta: float) -> void:
+	_prune()
+
+
 func _process(delta: float) -> void:
+	_prune()
 	if role == "" or _secret == "":
 		return
 	for id in _pending.keys():

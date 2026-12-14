@@ -17,7 +17,7 @@ const DEFAULT_PORT := 7777
 const DISCOVERY_PORT := 7778
 const MAX_PLAYERS := 6
 const TEAM_SIZE := 3
-const PROTOCOL := 3  # 2: players send their web hub id (_hub_hello); 3: the lobby carries the map and mode
+const PROTOCOL := 4  # 2: players send their web hub id (_hub_hello); 3: the lobby carries the map and mode; 4: _bye
 const INVITE_JOIN_TIMEOUT := 40.0
 const BEACON_EVERY := 1.0
 const LAN_TIMEOUT := 4.0
@@ -47,6 +47,7 @@ var _listener: PacketPeerUDP
 var _beacon_t := 0.0
 var _upnp: UPNP
 var _upnp_thread: Thread
+var _lingering_peer: MultiplayerPeer  # an invite guest's peer, kept open briefly after its goodbye
 var _invite_wait := 0.0  # guest: seconds left to reach the host by invite code
 
 
@@ -60,6 +61,8 @@ func _ready() -> void:
 		use_upnp = false
 	invite = InviteLink.new()
 	invite.name = "Invite"
+	invite.process_priority = -100  # prune closed peers before anything sends this frame
+	invite.process_physics_priority = -100
 	add_child(invite)
 	invite.code_ready.connect(_on_invite_code)
 	invite.failed.connect(_on_invite_failed)
@@ -188,14 +191,33 @@ func leave() -> void:
 	if not active:
 		return
 	_invite_wait = 0.0
+	var old_peer := multiplayer.multiplayer_peer
+	var linger := false
+	if via_invite:
+		# Say goodbye first: the other side drops this peer before its data channels
+		# close, so it never sends into a closed channel. Close a moment later.
+		var others: Array = [1]
+		if is_host:
+			others = invite.rtc.get_peers().keys() if invite.rtc else []
+		for id in others:
+			if invite.peer_open(id):
+				_bye.rpc_id(id)
+				linger = true
 	if via_invite:
 		invite.stop()
 	via_invite = false
 	invite_code = ""
 	_stop_beacon()
 	_close_upnp()
-	multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if linger:
+		_lingering_peer = old_peer  # a Callable alone would not keep it alive
+		get_tree().create_timer(0.5, true, false, true).timeout.connect(func():
+			if _lingering_peer == old_peer:
+				_lingering_peer.close()
+				_lingering_peer = null)
+	else:
+		old_peer.close()
 	active = false
 	is_host = false
 	in_match = false
@@ -339,6 +361,14 @@ func _hub_hello(hub_id: String) -> void:
 		for c in scene.combatants:
 			if scene.net.peer_of(c) == id:
 				c.hub_id = hub_id
+
+
+## The other side of an invite-code link is leaving on purpose (see leave()).
+@rpc("any_peer", "call_remote", "reliable")
+func _bye() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if via_invite and (is_host or id == 1):
+		invite.drop(id)
 
 
 @rpc("authority", "call_remote", "reliable")
