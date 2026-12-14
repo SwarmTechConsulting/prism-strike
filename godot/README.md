@@ -63,6 +63,10 @@ To capture a screenshot (needs a display): `-- --screenshot=out.png --screen=tit
 
 Put a model at `art/heroes/<hero_id>.glb` and that hero uses it in place of the placeholder capsule. See [art/heroes/README.md](art/heroes/README.md) for scale, facing and animation names.
 
+## Crash reports and match stats
+
+The game can send crash and error reports (GlitchTip) and anonymous per-hero match stats (PostHog) for balancing. Nothing is sent until keys are added, and players can turn it off in **Settings > Gameplay > Privacy**. Setup, what is sent, and the hero balance report: [docs/telemetry.md](docs/telemetry.md). The match result the host sends (also to the web hub): [docs/match-result-schema.md](docs/match-result-schema.md).
+
 ## Online play (player-hosted)
 
 One player hosts and everyone else joins them. There are no dedicated servers and no third-party relay, and it works the same on Windows, macOS and Linux (Godot's built-in ENet and UPnP).

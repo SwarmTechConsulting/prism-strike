@@ -38,6 +38,8 @@ var render_scale := 1.0
 var bot_difficulty := "normal"
 var damage_numbers := true
 var crosshair_color := "White"
+# privacy: crash reports and anonymous match stats (scripts/telemetry/telemetry.gd)
+var telemetry := true
 
 # survives get_tree().reload_current_scene()
 var next_hero := ""  # start straight into a match with this hero
@@ -58,7 +60,7 @@ func _ready() -> void:
 func _keys() -> Array[String]:
 	return ["sensitivity", "scoped_sensitivity", "invert_y", "fov", "master_volume", "music_volume",
 		"sfx_volume", "ui_volume", "window_mode", "vsync", "fps_cap", "quality", "render_scale",
-		"bot_difficulty", "damage_numbers", "crosshair_color"]
+		"bot_difficulty", "damage_numbers", "crosshair_color", "telemetry"]
 
 
 func load_settings() -> void:

@@ -5,7 +5,7 @@ extends CanvasLayer
 
 signal play_requested(hero_id: String)
 
-const VERSION := "v0.4 preview"
+const VERSION := "v0.5 preview"
 
 var _root: Control
 var _title: Control
@@ -155,9 +155,16 @@ func _build_title() -> void:
 
 	var foot := UiKit.label(_title, "", 16, UiKit.DIM, "body_bold")
 	UiKit.anchor(foot, 0.0, 1.0, Vector2(96, -48))
-	foot.text = "%s  ·  %s  ·  Bots: %s" % [VERSION, OS.get_name(), Settings.bot_difficulty.capitalize()]
-	Settings.changed.connect(func(): foot.text = "%s  ·  %s  ·  Bots: %s" % [VERSION, OS.get_name(), Settings.bot_difficulty.capitalize()])
+	foot.text = _footer_text()
+	Settings.changed.connect(func(): foot.text = _footer_text())
 	_title.set_meta("animated", animated)
+
+
+func _footer_text() -> String:
+	var t := "%s  ·  %s  ·  Bots: %s" % [VERSION, OS.get_name(), Settings.bot_difficulty.capitalize()]
+	if Telemetry.has_endpoints():
+		t += "  ·  Crash reports and match stats: %s (Settings > Gameplay)" % ("on" if Telemetry.sharing_allowed() else "off")
+	return t
 
 
 func _show_feature(fade: bool) -> void:
