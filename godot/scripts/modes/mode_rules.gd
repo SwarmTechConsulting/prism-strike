@@ -96,6 +96,12 @@ func bot_goal(_bot: Combatant) -> Vector3:
 
 
 ## How close a bot must be to its objective goal before it fights in place.
+## True when `team` is losing the objective right now (enemy holds or is taking it,
+## or it is contested), so bots should drop chases and go fight for it.
+func needs_contest(_team: String) -> bool:
+	return false
+
+
 func hold_radius() -> float:
 	return 3.0
 

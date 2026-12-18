@@ -9,6 +9,15 @@ extends Combatant
 ##   push     no one in sight: play the objective (zone, core) or move to the nearest enemy
 ## In objective modes, bots that are fighting still drift onto the objective
 ## (game.rules.bot_goal) instead of holding wherever the fight started.
+##
+## Team play. Each bot weighs three jobs, in this order:
+##   1. contest  the objective is being lost (rules.needs_contest): go and fight on it
+##   2. protect  a teammate under PROTECT_HP is being shot at: turn on whoever threatens them
+##               (healers move to that teammate instead, staying on the far side from the threat)
+##   3. pursue   an enemy under PURSUE_HP is in sight and close: chase it down
+## Target choice blends distance with the squad's shared focus target, which each team
+## reviews every FOCUS_REVIEW seconds and only switches when another enemy is clearly
+## better, so the squad converges on one target without flicking between targets.
 ## Difficulty changes reaction time and aim error only, never health or damage.
 
 const RANGE_BAND := {
@@ -22,6 +31,11 @@ const DIFFICULTY := {
 	"hard": {"reaction": 0.18, "aim_error": 0.025, "turn_rate": 11.0},
 }
 const RETREAT_HP := 0.35
+const PROTECT_HP := 0.45  # a teammate below this, with an enemy near, gets peeled for
+const PURSUE_HP := 0.3  # an enemy below this, close and in sight, gets chased
+const FOCUS_REVIEW := 1.5  # seconds between a team's focus reviews
+const FOCUS_SWITCH := 0.75  # a new focus must score below 75% of the current one
+const TARGET_STICK := 0.8  # a bot keeps its target unless another scores below 80% of it
 const HEAVY_FIRE := 45.0  # damage taken in the last ~1.5 s that sends a bot to cover
 
 var difficulty := "normal"
@@ -40,6 +54,7 @@ var _recent_damage := 0.0
 var _last_hp := 0.0
 var _cover_t := 0.0
 var _flank_side := 1.0
+var job := ""  # contest, protect, pursue or "" (the current team-play job, for debugging and tests)
 
 
 func setup(p_game: Node, hero_id: String, p_team: String, p_name: String) -> void:
@@ -90,13 +105,11 @@ func _physics_process(delta: float) -> void:
 
 # ------------------------------------------------------------------ brain
 func _think() -> void:
-	var best: Combatant = null
-	var best_d := INF
-	for e in game.enemies_of(self):
-		var d := global_position.distance_to(e.global_position)
-		if d < best_d and d < 90.0 and game.has_line_of_sight(aim_origin(), e.global_position + Vector3(0, 1.2, 0)):
-			best = e
-			best_d = d
+	if game.elapsed >= game.squad_focus_t.get(team, 0.0):
+		update_squad_focus(game, team)
+	var protect := _ally_in_danger()  # [ally, threat] or []
+	var best := _pick_target(protect)
+	var best_d := global_position.distance_to(best.global_position) if best else INF
 	if best != target:
 		_seen_t = 0.0
 	target = best
@@ -105,6 +118,16 @@ func _think() -> void:
 	_cover_t = maxf(0.0, _cover_t - 0.3)
 	var objective: Vector3 = game.rules.bot_goal(self) if game.rules else Vector3.INF
 	var off_objective: bool = objective != Vector3.INF and global_position.distance_to(objective) > game.rules.hold_radius()
+	var losing_objective: bool = objective != Vector3.INF and game.rules.needs_contest(team)
+	# team-play job, in priority order: contest, protect, pursue
+	job = ""
+	if losing_objective:
+		job = "contest"
+	elif not protect.is_empty():
+		job = "protect"
+	elif target and target.hp < target.max_hp * PURSUE_HP and best_d < band.far + 10.0:
+		job = "pursue"
+		off_objective = false  # finish the kill, then go back to the objective
 
 	if hp < max_hp * RETREAT_HP and buff_t <= 0.0 and aura_t <= 0.0:
 		brain = "retreat"
@@ -116,9 +139,15 @@ func _think() -> void:
 		_cover_t = 1.8
 	elif brain == "cover" and _cover_t > 0.0:
 		pass  # keep heading for the cover picked above until the timer runs out
+	elif cls == "healer" and job == "protect":
+		brain = "support"  # get to the teammate in trouble, keeping them between us and the threat
+		_goal = _guard_goal(protect[0], protect[1])
 	elif target and off_objective and best_d > band.near:
 		brain = "fight"  # shoot on the move, but keep heading for the objective
 		_goal = objective
+	elif target and job == "pursue":
+		brain = "fight"
+		_goal = target.global_position if best_d > band.near else global_position
 	elif target:
 		if cls == "fighter" and best_d > band.far + 6.0:
 			brain = "flank"
@@ -137,7 +166,7 @@ func _think() -> void:
 	elif objective != Vector3.INF:
 		brain = "push"
 		_goal = objective
-	elif cls == "healer" and _support_goal() != Vector3.INF:
+	elif cls == "healer" and _support_goal() != Vector3.INF and not losing_objective:
 		brain = "support"
 		_goal = _support_goal()
 	else:
@@ -158,6 +187,112 @@ func _push_goal() -> Vector3:
 			best_d = d
 			goal = e.global_position
 	return goal
+
+
+## Scores a visible enemy as a target: distance in metres, made smaller for the
+## squad's focus, for low health, and for whoever threatens a teammate in trouble.
+func _target_score(e: Combatant, protect: Array) -> float:
+	var score := global_position.distance_to(e.global_position)
+	var focus = game.squad_focus.get(team)
+	if is_instance_valid(focus) and e == focus:
+		score *= 0.6
+	score *= lerpf(0.65, 1.0, clampf(e.hp / e.max_hp, 0.0, 1.0))
+	if not protect.is_empty() and e == protect[1]:
+		score *= 0.5
+	return score
+
+
+func _pick_target(protect: Array) -> Combatant:
+	var best: Combatant = null
+	var best_s := INF
+	var keep_s := INF
+	for e in game.enemies_of(self):
+		var d := global_position.distance_to(e.global_position)
+		if d >= 90.0 or not game.has_line_of_sight(aim_origin(), e.global_position + Vector3(0, 1.2, 0)):
+			continue
+		var sc := _target_score(e, protect)
+		if e == target:
+			keep_s = sc
+		if sc < best_s:
+			best_s = sc
+			best = e
+	# stickiness: don't drop a visible target for one only a little better
+	if keep_s < INF and best != target and best_s > keep_s * TARGET_STICK:
+		return target
+	return best
+
+
+## The squad's shared focus: the enemy that most of the team can see, weighted
+## towards low health and the objective. Kept until it dies, goes out of sight of
+## the whole team, or another enemy scores clearly better.
+static func update_squad_focus(g: Node, t: String) -> void:
+	g.squad_focus_t[t] = g.elapsed + FOCUS_REVIEW
+	var allies: Array = g.combatants.filter(func(c): return c.alive and c.team == t)
+	if allies.is_empty():
+		g.squad_focus[t] = null
+		return
+	var obj: Vector3 = g.rules.marker() if g.rules else Vector3.INF
+	var best: Combatant = null
+	var best_s := INF
+	var cur_s := INF
+	var cur_v = g.squad_focus.get(t)
+	# the focus can be freed when a player drops out and a bot takes the slot
+	var cur: Combatant = cur_v if is_instance_valid(cur_v) else null
+	for e in g.combatants:
+		if not e.alive or e.team == t:
+			continue
+		var seen := 0
+		var dist := 0.0
+		for a in allies:
+			var d: float = a.global_position.distance_to(e.global_position)
+			dist += d
+			if d < 70.0 and g.has_line_of_sight(a.global_position + Vector3(0, 1.6, 0), e.global_position + Vector3(0, 1.2, 0)):
+				seen += 1
+		if seen == 0:
+			continue
+		var sc: float = dist / allies.size() / seen * lerpf(0.6, 1.0, clampf(e.hp / e.max_hp, 0.0, 1.0))
+		if obj != Vector3.INF and e.global_position.distance_to(obj) < 12.0:
+			sc *= 0.8
+		if e == cur:
+			cur_s = sc
+		if sc < best_s:
+			best_s = sc
+			best = e
+	if cur_s < INF and best != cur and best_s > cur_s * FOCUS_SWITCH:
+		best = cur
+	g.squad_focus[t] = best
+
+
+## A teammate below PROTECT_HP with a visible enemy within 18 m of them: [ally, threat].
+func _ally_in_danger() -> Array:
+	var worst: Combatant = null
+	var frac := PROTECT_HP
+	for a in game.allies_of(self):
+		if a == self or not a.alive:
+			continue
+		var f: float = a.hp / a.max_hp
+		if f < frac and global_position.distance_to(a.global_position) < 30.0:
+			worst = a
+			frac = f
+	if worst == null:
+		return []
+	var threat: Combatant = null
+	var near := 18.0
+	for e in game.enemies_of(self):
+		var d: float = e.global_position.distance_to(worst.global_position)
+		if d < near:
+			threat = e
+			near = d
+	return [] if threat == null else [worst, threat]
+
+
+## Healer stand-point for guarding a teammate: beside them, on the side away from the threat.
+func _guard_goal(ally: Combatant, threat: Combatant) -> Vector3:
+	var away := ally.global_position - threat.global_position
+	away.y = 0
+	if away.length() < 0.1:
+		return ally.global_position
+	return ally.global_position + away.normalized() * 3.0
 
 
 ## Healers trail the most wounded ally, or the nearest ally if no one is hurt.

@@ -266,7 +266,8 @@ func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, l
 	if attacker is NetPuppet and (attacker as NetPuppet).host_side:
 		_hit_confirm.rpc_id((attacker as NetPuppet).peer_id, victim.global_position, amount, head, lethal)
 	if victim is NetPuppet and (victim as NetPuppet).host_side:
-		_hurt.rpc_id((victim as NetPuppet).peer_id, amount, attacker.global_position if attacker else victim.global_position)
+		var info: Array = game.hit_source_info(attacker, victim.last_hit_source)
+		_hurt.rpc_id((victim as NetPuppet).peer_id, amount, attacker.global_position if attacker else victim.global_position, info[0], info[1], info[2])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -275,8 +276,8 @@ func _hit_confirm(at: Vector3, amount: float, head: bool, lethal: bool) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _hurt(amount: float, from: Vector3) -> void:
-	game.local_hurt_feedback(amount, from)
+func _hurt(amount: float, from: Vector3, who: String, what: String, color: Color) -> void:
+	game.local_hurt_feedback(amount, from, who, what, color)
 
 
 func send_impulse(c: NetPuppet, v: Vector3) -> void:

@@ -569,7 +569,7 @@ export class GameEngine {
     } else if (kind === "teamHeal") {
       this.combatants.forEach((e) => {
         if (e.team !== p.team || !e.alive) return;
-        e.hp = Math.min(e.maxHp, e.hp + 160);
+        e.hp = Math.min(e.maxHp, e.hp + (p.hero.ultimate.heal ?? 110));
         e.shield = Math.max(e.shield, 60);
         this.addRing(e.pos, 0x22d3a8, 4, 0.5);
       });

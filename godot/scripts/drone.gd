@@ -3,8 +3,13 @@ extends Node3D
 ## Prism's Wisp Drone and Gearwork's Cogstorm Turret: hover (or sit) where deployed
 ## and fire at the nearest visible enemy. The drone's damage and lifetime come from
 ## Prism's hero data; the turret keeps its twelve seconds.
+## Counterplay: it only fires with line of sight, and before the first shot at a new
+## target it locks on for LOCK_TIME (a thin laser to the target and a HUD warning for
+## the target), so breaking line of sight or moving off resets it. The halo shrinks as
+## its lifetime runs out.
 
 const RANGE := 34.0
+const LOCK_TIME := 0.45
 
 var cadence := 0.62
 var damage := 12.0
@@ -17,6 +22,11 @@ var fire_cd := 0.8
 var _home := Vector3.ZERO
 var _t := 0.0
 var puppet := false  # online client copy: hovers; the host fires its shots
+var max_life := 12.0
+var locked: Combatant = null
+var _lock_t := 0.0
+var _scan_t := 0.0
+var _halo: MeshInstance3D
 
 
 func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> void:
@@ -29,6 +39,7 @@ func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> vo
 		var ab: Dictionary = owner_c.hero.get("ability", {})
 		damage = float(ab.get("damage", damage))
 		life = float(ab.get("duration", life))
+	max_life = life if not turret else 12.0
 	if turret:
 		fixed = true
 		cadence = 0.4
@@ -70,6 +81,23 @@ func setup(p_game: Node, p_owner: Combatant, at: Vector3, turret := false) -> vo
 	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	halo.material_override = hm
 	add_child(halo)
+	_halo = halo
+	# range ring on the floor for the stationary turret, so you can see where it reaches
+	if turret:
+		var ring := MeshInstance3D.new()
+		var rt := TorusMesh.new()
+		rt.inner_radius = RANGE - 0.15
+		rt.outer_radius = RANGE
+		rt.rings = 96
+		ring.mesh = rt
+		ring.scale = Vector3(1, 0.15, 1)
+		ring.position.y = -1.1
+		var rm := StandardMaterial3D.new()
+		rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rm.albedo_color = Color(glow, 0.22)
+		ring.material_override = rm
+		add_child(ring)
 
 
 func _physics_process(delta: float) -> void:
@@ -84,7 +112,37 @@ func _physics_process(delta: float) -> void:
 	if life <= 0.0:
 		queue_free()
 		return
-	if fire_cd > 0.0 or puppet:
+	# halo shrinks with the time left
+	var left := clampf(life / maxf(max_life, 0.01), 0.0, 1.0)
+	_halo.scale = Vector3.ONE * (0.45 + 0.55 * left)
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.1
+		_retarget()
+	if locked != null and not is_instance_valid(locked):
+		locked = null  # its combatant left the match
+	if locked and locked == game.player and game.hud:
+		game.hud.threat("TURRET" if fixed else "DRONE", global_position)
+	if fire_cd > 0.0 or puppet or locked == null:
+		return
+	if _lock_t > 0.0:
+		_lock_t -= delta
+		return
+	var best := locked
+	if best:
+		fire_cd = cadence
+		var aim := best.global_position + Vector3(0, 1.1, 0)
+		game.spawn_tracer(global_position, aim, Color(owner_c.hero.get("glow", "#ffffff")))
+		game.play_sfx("drone", global_position)
+		best.take_damage(damage, owner_c, false, "ultimate" if fixed else "ability")
+
+
+## Nearest visible enemy in range. A new target starts the lock-on delay; online
+## clients run this too, only for the lock laser and the HUD warning.
+func _retarget() -> void:
+	# stay on the current target while it is still alive, in range and in sight
+	if is_instance_valid(locked) and locked.alive and global_position.distance_to(locked.global_position) < RANGE \
+			and game.has_line_of_sight(global_position, locked.global_position + Vector3(0, 1.1, 0)):
 		return
 	var best: Combatant = null
 	var best_d := RANGE
@@ -95,9 +153,8 @@ func _physics_process(delta: float) -> void:
 		if d < best_d and game.has_line_of_sight(global_position, e.global_position + Vector3(0, 1.1, 0)):
 			best = e
 			best_d = d
-	if best:
-		fire_cd = cadence
-		var aim := best.global_position + Vector3(0, 1.1, 0)
-		game.spawn_tracer(global_position, aim, Color(owner_c.hero.get("glow", "#ffffff")))
-		game.play_sfx("drone", global_position)
-		best.take_damage(damage, owner_c, false, "ultimate" if fixed else "ability")
+	if best != locked:
+		locked = best
+		_lock_t = LOCK_TIME
+		if best and not game._headless:
+			game._spawn_line(global_position, best.global_position + Vector3(0, 1.1, 0), Color("ff3b5c"), 0.025, LOCK_TIME)
