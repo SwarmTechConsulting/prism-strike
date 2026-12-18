@@ -10,6 +10,7 @@ extends MapBase
 ##                pillar; Prism Control's zone sits on it
 ##   catwalks     4 m high along the east and west walls, ramps at both ends
 ##   floor        crates and low walls on the west, the escort track on the east
+##   launch pads  four, from the floor up onto the catwalks through the rail gap
 
 const HALL_X := 38.0
 const HALL_Z := 58.0
@@ -96,6 +97,9 @@ func _build_layout() -> void:
 		_spawn_room(side)
 		_catwalk(side)
 		_floor_cover(side)
+		# launch pads from the floor up onto each catwalk, through the rail gap
+		for sx: int in [1, -1]:
+			_launch_pad(Vector3(19.5 * sx, 0, 6 * side), Vector3(28 * sx, WALK_TOP, 6 * side), 2.0, NEON_PINK if sx == side else NEON_CYAN)
 	_stage()
 
 
@@ -153,6 +157,8 @@ func _spawn_room(side: int) -> void:
 			_trim(Vector3(ex, 2.2, zf - 0.55 * side), Vector3(0.16, 4.4, 0.08), glow, 5.0)
 	# the big screen over the doors, and the team's name
 	_trim(Vector3(0, 9.0, zf - 0.56 * side), Vector3(40, 6, 0.05), glow.darkened(0.55), 1.2)
+	var face := Basis(Vector3.UP, PI) if side == 1 else Basis()
+	SceneryKit.holo_screen(region, Vector3(0, 9.0, zf - 0.62 * side), face, Vector2(39.6, 5.8), 1, glow, NEON_VIOLET, float(side), 1.1, 1.0)
 	_trim(Vector3(0, 12.15, zf - 0.6 * side), Vector3(40.4, 0.14, 0.1), glow, 5.0)
 	_trim(Vector3(0, 5.85, zf - 0.6 * side), Vector3(40.4, 0.14, 0.1), glow, 5.0)
 	var label := Label3D.new()
@@ -190,7 +196,7 @@ func _catwalk(sx: int) -> void:
 	var x := WALK_X * sx
 	_box(Vector3(x, WALK_TOP - 0.2, 0), Vector3(6, 0.4, WALK_LEN * 2), _mat("dark_hex"))
 	for sz: int in [1, -1]:
-		_ramp(Vector3(x, WALK_TOP, WALK_LEN * sz), Vector3(0, 0, sz), 9.5, WALK_TOP, 6.0, _mat("dark_hex"), NEON_PINK)
+		_ramp(Vector3(x, WALK_TOP, WALK_LEN * sz), Vector3(0, 0, sz), 9.5, WALK_TOP, 6.0, _mat("dark_tread"), NEON_PINK)
 	# supports, leaving a walkable lane underneath
 	for z in [-26.0, -12.0, 12.0, 26.0]:
 		_box(Vector3(x, (WALK_TOP - 0.4) * 0.5, z), Vector3(1.2, WALK_TOP - 0.4, 1.2), _mat("graphite"))
@@ -233,7 +239,7 @@ func _stage() -> void:
 	_arc_trim(Vector3.ZERO, STAGE_R + 0.02, 0, 360, 0.06, NEON_PINK, 3.0, 0.08)
 	for deg in [0.0, 60.0, 120.0, 180.0, 240.0, 300.0]:
 		var radial := polar(1.0, deg)
-		_ramp(polar(STAGE_R - 0.1, deg), radial, 4.2, STAGE_H, 4.0, _mat("dark_hex"), NEON_CYAN)
+		_ramp(polar(STAGE_R - 0.1, deg), radial, 4.2, STAGE_H, 4.0, _mat("dark_tread"), NEON_CYAN)
 	# low barriers on the stage between the ramps
 	for deg in [30.0, 150.0, 210.0, 330.0]:
 		_box_on_ring(6.0, deg, STAGE_H + 0.6, Vector3(0.8, 1.2, 3.2), _mat("graphite"))
@@ -330,16 +336,23 @@ func _build_scenery() -> void:
 			mm.set_instance_transform(i, list[i])
 		var inst := MultiMeshInstance3D.new()
 		inst.multimesh = mm
-		inst.material_override = _mat(pair[2])
+		inst.material_override = SceneryKit.crowd_material(TEAM_GLOW.blue if pair[2] == "crowd_blue" else TEAM_GLOW.red)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_scenery.add_child(inst)
 	for sx: int in [1, -1]:
 		_light(Vector3((HALL_X + 10) * sx, 10, 0), NEON_VIOLET, 1.5, 30.0, _scenery)
 		# long screens above the stands
-		var screen := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(0.1, 2.2, 60)
-		screen.mesh = sm
-		screen.position = Vector3((HALL_X + 20) * sx, 12.4, 0)
-		screen.material_override = _glow_mat(NEON_CYAN if sx == 1 else NEON_PINK, 1.4)
-		_scenery.add_child(screen)
+		if SceneryKit.enabled:
+			SceneryKit.holo_screen(_scenery, Vector3((HALL_X + 20) * sx, 12.4, 0), Basis(Vector3.UP, -PI / 2.0 * sx), Vector2(60, 3.0), 2, NEON_CYAN if sx == 1 else NEON_PINK, NEON_VIOLET, 20.0 + sx, 1.8, 1.0)
+		else:
+			var screen := MeshInstance3D.new()
+			var sm := BoxMesh.new()
+			sm.size = Vector3(0.1, 2.2, 60)
+			screen.mesh = sm
+			screen.position = Vector3((HALL_X + 20) * sx, 12.4, 0)
+			screen.material_override = _glow_mat(NEON_CYAN if sx == 1 else NEON_PINK, 1.4)
+			_scenery.add_child(screen)
+		# hanging team banners over the side walls
+		for z in [-24.0, -8.0, 8.0, 24.0]:
+			var team: String = "blue" if z > 0 else "red"
+			SceneryKit.banner(region, Vector3((HALL_X - 0.2) * sx, 12.9, z), Basis(Vector3.UP, -PI / 2.0 * sx), Vector2(2.6, 3.4), TEAM_GLOW[team], Color("eef2ff"), 0.08)
