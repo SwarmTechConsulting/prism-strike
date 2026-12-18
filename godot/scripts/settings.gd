@@ -34,6 +34,7 @@ var vsync := true
 var fps_cap := 0  # index into FPS_CAPS, 0 = unlimited
 var quality := 2  # index into QUALITY_NAMES
 var render_scale := 1.0
+var graphics_detected := false  # true once the first-run preset for this GPU was picked
 # atmosphere (scripts/maps/atmosphere.gd)
 var time_of_day := 0  # index into Atmosphere.TIME_NAMES, 0 = the map's own look
 var weather := 1  # 0 clear, 1 ambient life (petals, motes, traffic), 2 rain on outdoor maps
@@ -62,6 +63,7 @@ func _ready() -> void:
 	for key in _keys():
 		_defaults[key] = get(key)
 	load_settings()
+	_detect_graphics()
 	apply_window()
 	_apply_audio()
 
@@ -69,7 +71,7 @@ func _ready() -> void:
 func _keys() -> Array[String]:
 	return ["sensitivity", "scoped_sensitivity", "invert_y", "fov", "master_volume", "music_volume",
 		"sfx_volume", "ui_volume", "window_mode", "vsync", "fps_cap", "quality", "render_scale",
-		"time_of_day", "weather", "volumetric_fog", "decals", "screen_shake",
+		"graphics_detected", "time_of_day", "weather", "volumetric_fog", "decals", "screen_shake",
 		"bot_difficulty", "damage_numbers", "crosshair_color", "map_id", "mode_id", "telemetry"]
 
 
@@ -113,11 +115,60 @@ func set_value(key: String, value) -> void:
 
 func reset_to_defaults() -> void:
 	for key in _defaults:
-		set(key, _defaults[key])
+		if key != "graphics_detected":
+			set(key, _defaults[key])
 	apply_window()
 	_apply_audio()
 	save_settings()
 	changed.emit()
+
+
+## Graphics card name and kind, for the settings page.
+func gpu_summary() -> String:
+	if DisplayServer.get_name() == "headless":
+		return ""
+	var kinds := ["", "integrated", "dedicated", "virtual", "software"]
+	var kind: String = kinds[clampi(RenderingServer.get_video_adapter_type(), 0, kinds.size() - 1)]
+	var gpu_name := RenderingServer.get_video_adapter_name()
+	return gpu_name + (" (%s)" % kind if kind != "" else "")
+
+
+## True when the game is drawing on the CPU (llvmpipe and the like) because no
+## Vulkan driver for the real graphics card was found.
+func software_rendering() -> bool:
+	return DisplayServer.get_name() != "headless" and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_CPU
+
+
+## The recommended preset for this machine's graphics: High on a dedicated card,
+## Medium on integrated laptop graphics, Low with a reduced render scale when the
+## game runs on a software renderer or had to fall back to OpenGL.
+func recommended_graphics() -> Dictionary:
+	var kind := RenderingServer.get_video_adapter_type()
+	if software_rendering() or RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return {"quality": 0, "render_scale": 0.75, "volumetric_fog": false}
+	if kind == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		return {"quality": 1, "render_scale": 1.0, "volumetric_fog": false}
+	return {"quality": 2, "render_scale": 1.0, "volumetric_fog": true}
+
+
+## First run (and first run after updating from a version without this): pick the
+## preset for this GPU, so laptops don't start on a preset made for gaming cards.
+## Only ever lowers what the player had; after that the player's choice stands.
+func _detect_graphics() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var rec := recommended_graphics()
+	for key in rec:
+		_defaults[key] = rec[key]
+	if graphics_detected:
+		return
+	graphics_detected = true
+	if rec.quality < quality:
+		quality = rec.quality
+		render_scale = minf(render_scale, rec.render_scale)
+		volumetric_fog = volumetric_fog and rec.volumetric_fog
+		print("Graphics: %s, using the %s preset" % [gpu_summary(), QUALITY_NAMES[quality]])
+	save_settings()
 
 
 func crosshair() -> Color:
@@ -176,7 +227,7 @@ func apply_graphics(viewport: Viewport, env: Environment, sun: DirectionalLight3
 	if sun:
 		sun.shadow_enabled = q >= 1
 		sun.directional_shadow_max_distance = [60.0, 100.0, 150.0, 200.0][q]
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_mode = [DirectionalLight3D.SHADOW_ORTHOGONAL, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS][q]
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096, 8192][q], q >= 2)
 	RenderingServer.directional_soft_shadow_filter_set_quality([
 		RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW,

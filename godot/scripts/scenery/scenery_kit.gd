@@ -21,6 +21,12 @@ const PALETTES := {
 }
 
 static var enabled := DisplayServer.get_name() != "headless"
+## Graphics preset (Settings.quality, 0 Low to 3 Ultra) the scenery is built for.
+## Set by the game before it builds a map; laptops on Low or Medium get rounder-
+## cut foliage, thinner grass and fewer shadow casters.
+static var detail := 2
+const PUFF_SEGMENTS := [[8, 5], [10, 6], [14, 8], [18, 10]]
+const GRASS_DENSITY := [0.0, 0.3, 0.7, 1.0]
 static var _mats := {}
 static var _blade: ArrayMesh
 
@@ -48,8 +54,8 @@ static func foliage_material(palette: String, top_y: float, root_y := 0.0, sway 
 ## Puffs (squashed spheres) merged into one mesh, in local space with the root at y = 0.
 static func _puffs(st: SurfaceTool, rng: RandomNumberGenerator, centre: Vector3, extent: Vector3, count: int, size: Vector2) -> void:
 	var sphere := SphereMesh.new()
-	sphere.radial_segments = 18
-	sphere.rings = 10
+	sphere.radial_segments = PUFF_SEGMENTS[detail][0]
+	sphere.rings = PUFF_SEGMENTS[detail][1]
 	for i in count:
 		var r := rng.randf_range(size.x, size.y) * 2.0  # SphereMesh is 1 m across
 		var off := Vector3(rng.randf_range(-extent.x, extent.x), rng.randf_range(-extent.y, extent.y), rng.randf_range(-extent.z, extent.z))
@@ -74,6 +80,9 @@ static func shrubs(parent: Node3D, at: Vector3, basis: Basis, w: float, d: float
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = foliage_material(palette, height * 1.1, 0.0, 0.04)
+	# low beds: their shadows are barely visible but cost a pass per cascade
+	if detail < 3:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.transform = Transform3D(basis, at)
 	parent.add_child(mi)
 	return mi
@@ -99,7 +108,7 @@ static func _blade_mesh() -> ArrayMesh:
 
 ## Grass blades over a w x d bed (local x/z), `height` tall, root at `at`.
 static func grass(parent: Node3D, at: Vector3, basis: Basis, w: float, d: float, height: float, seed_value: int, tips := Color("a6eea0"), roots := Color("14402f")) -> MultiMeshInstance3D:
-	if not enabled:
+	if not enabled or GRASS_DENSITY[detail] <= 0.0:
 		return null
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
@@ -107,7 +116,7 @@ static func grass(parent: Node3D, at: Vector3, basis: Basis, w: float, d: float,
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = _blade_mesh()
-	var count := clampi(int(w * d * 70.0), 20, 4000)
+	var count := clampi(int(w * d * 70.0 * GRASS_DENSITY[detail]), 10, 4000)
 	mm.instance_count = count
 	for i in count:
 		var h := height * rng.randf_range(0.55, 1.15)

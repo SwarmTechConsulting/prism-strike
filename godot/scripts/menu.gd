@@ -6,7 +6,6 @@ extends CanvasLayer
 
 signal play_requested(hero_id: String)
 
-const VERSION := "v0.6 preview"
 const MODE_ORDER := ["tdm", "control", "payload", "elim"]
 
 var _root: Control
@@ -189,6 +188,10 @@ func _build_title() -> void:
 	hub.offset_bottom = -36.0
 	_title.add_child(hub)
 
+	if Settings.software_rendering():
+		# no real graphics driver: the game will crawl whatever the preset, so say why
+		var warn := UiKit.label(_title, "Your graphics card isn't being used: the game is drawing on %s, which is very slow.\nOn Linux, install your GPU's Vulkan driver (NVIDIA: the proprietary driver; Intel/AMD: mesa-vulkan-drivers) and restart." % RenderingServer.get_video_adapter_name(), 17, UiKit.GOLD, "body_bold")
+		UiKit.anchor(warn, 0.0, 1.0, Vector2(96, -120))
 	var foot := UiKit.label(_title, "", 16, UiKit.DIM, "body_bold")
 	UiKit.anchor(foot, 0.0, 1.0, Vector2(96, -48))
 	foot.text = _footer_text()
@@ -197,7 +200,7 @@ func _build_title() -> void:
 
 
 func _footer_text() -> String:
-	var t := "%s  ·  %s  ·  Bots: %s" % [VERSION, OS.get_name(), Settings.bot_difficulty.capitalize()]
+	var t := "v%s  ·  %s  ·  Bots: %s" % [ProjectSettings.get_setting("application/config/version", "0"), OS.get_name(), Settings.bot_difficulty.capitalize()]
 	if Telemetry.has_endpoints():
 		t += "  ·  Crash reports and match stats: %s (Settings > Gameplay)" % ("on" if Telemetry.sharing_allowed() else "off")
 	return t

@@ -136,7 +136,11 @@ func _build_video(page: VBoxContainer) -> void:
 	_section(page, "GRAPHICS")
 	_choice(page, "Quality preset", "quality", Settings.QUALITY_NAMES)
 	_slider(page, "Render scale", "render_scale", 0.5, 1.0, 0.05, func(v): return "%d%%" % int(round(v * 100)))
-	UiKit.label(page, "Low turns off shadows' soft edges, ambient occlusion and reflections for older GPUs and laptops. Render scale below 100% upscales with AMD FSR.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var gpu := Settings.gpu_summary()
+	var rec: int = Settings.recommended_graphics().quality
+	if gpu != "":
+		UiKit.label(page, "Graphics: %s. Recommended preset: %s." % [gpu, Settings.QUALITY_NAMES[rec]], 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiKit.label(page, "Low and Medium suit laptops: they turn off ambient occlusion, volumetric fog and reflections, thin out grass and simplify foliage (scenery changes apply when the next match starts). Render scale below 100% upscales with AMD FSR.", 17, UiKit.DIM).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_section(page, "ATMOSPHERE")
 	_choice(page, "Time of day", "time_of_day", Atmosphere.TIME_NAMES)
 	_choice(page, "Weather and ambient life", "weather", Atmosphere.WEATHER_NAMES)

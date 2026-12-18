@@ -78,6 +78,8 @@ In objective modes the test also checks the bots played the objective (captured 
 
 To capture a screenshot (needs a display): `-- --screenshot=out.png --screen=title` (or `select`, `settings`), `--hero=cinder` for a first-person view in a match, `--hero=nova --screen=pause` for the pause menu, `--hero=bulwark --screen=results --seconds=12` for the end screen, `--screen=match` for the match setup screen, and `--view=x,y,z,tx,ty,tz` for the map from a fixed camera with the HUD hidden (for example `--view=60,42,78,0,0,8` for the Lumen Terrace overview). Add `--autotest --shot-at=30` to a `--view` shot to catch bots playing the objective 30 seconds in. Screenshots live in `docs/screenshots/`.
 
+Performance: `-- --perf` prints one line a second with frame rate, worst frame, draw calls, triangles and video memory (works in the menu and with `--autotest --hero=nova`). The first launch picks a graphics preset for the GPU (High on a dedicated card, Medium on integrated graphics, Low at 75% render scale on a software renderer); Settings > Video shows the GPU in use. The 3D textures' `.import` files are committed on purpose (VRAM compression and mipmaps): keep them when adding texture sets.
+
 ## Hero models
 
 Put a model at `art/heroes/<hero_id>.glb` and that hero uses it in place of the placeholder capsule. See [art/heroes/README.md](art/heroes/README.md) for scale, facing and animation names.
