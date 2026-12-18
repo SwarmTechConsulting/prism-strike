@@ -438,7 +438,7 @@ function botUltimate(engine, bot) {
     bot.ultCharge = 0;
     engine.combatants.forEach((e) => {
       if (e.team !== bot.team || !e.alive) return;
-      e.hp = Math.min(e.maxHp, e.hp + 160);
+      e.hp = Math.min(e.maxHp, e.hp + (bot.hero.ultimate.heal ?? 110));
       e.shield = Math.max(e.shield, 60);
       engine.addRing(e.pos, 0x22d3a8, 4, 0.5);
     });

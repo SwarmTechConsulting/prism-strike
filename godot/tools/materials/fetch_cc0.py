@@ -34,6 +34,11 @@ REPOS = {
     "ambientcg-materials-metal": "0a6eece644b53edf934906e2ad4de31463176fc9",
     "ambientcg-materials-terrazzo": "560391cfe47e17df699d124a1b79dd27bf1513c3",
     "ambientcg-materials-fabric": "e4c532a86293402c73d0af8a5152fa03bba8c745",
+    "ambientcg-materials-concrete": "d1ceaaa85373c38fa812616db114e285edd8365a",
+    "ambientcg-materials-marble": "1cec05955df9504efbce8d2522bbfddea63abb6a",
+    "ambientcg-materials-diamond-plate": "614901f85a1e792a5674d79ed20ca80f54a1daa1",
+    "ambientcg-materials-grass": "17bf05d58901a9d712bf6ecd6f5342eb2f64194d",
+    "ambientcg-materials-bark": "0d3e299eb2fe563a83a94cd5cc3fb0a43e0a8dd0",
 }
 
 # name -> how to build it. Each map source is (repo, asset).
@@ -62,6 +67,30 @@ MATERIALS = {
              "rough": ("ambientcg-materials-fabric", "Fabric012"), "metal": 0.0},
     "pearl": {"color": ("ambientcg-materials-plastic", "Plastic013A"), "normal": ("ambientcg-materials-plastic", "Plastic013A"),
               "rough": ("ambientcg-materials-plastic", "Plastic013A"), "metal": 0.0},
+    # architectural formwork concrete (panel seams, tie holes) for the megastructure below the decks
+    "concrete": {"color": ("ambientcg-materials-concrete", "Concrete007"), "normal": ("ambientcg-materials-concrete", "Concrete007"),
+                 "rough": ("ambientcg-materials-concrete", "Concrete007"), "ao": ("ambientcg-materials-concrete", "Concrete007"),
+                 "metal": 0.0, "rough_range": [0.55, 0.92]},
+    # polished white marble with grey veins: Halo Crescent's hub and spawn floors
+    "marble": {"color": ("ambientcg-materials-marble", "Marble012"), "normal": ("ambientcg-materials-marble", "Marble012"),
+               "rough": ("ambientcg-materials-marble", "Marble012"), "ao_from_disp": ("ambientcg-materials-marble", "Marble012"),
+               "metal": 0.0, "rough_range": [0.06, 0.32]},
+    # black marble with white veins: Neon Vault's stage and spawn floors
+    "marble_dark": {"color": ("ambientcg-materials-marble", "Marble017"), "normal": ("ambientcg-materials-marble", "Marble017"),
+                    "rough": ("ambientcg-materials-marble", "Marble017"), "ao_from_disp": ("ambientcg-materials-marble", "Marble017"),
+                    "metal": 0.0, "keep_colour": True, "rough_range": [0.05, 0.3]},
+    # diamond tread plate for ramps and catwalks
+    "tread": {"color": ("ambientcg-materials-diamond-plate", "DiamondPlate007B"), "normal": ("ambientcg-materials-diamond-plate", "DiamondPlate007B"),
+              "rough": ("ambientcg-materials-diamond-plate", "DiamondPlate007B"), "ao": ("ambientcg-materials-diamond-plate", "DiamondPlate007B"),
+              "metalness": ("ambientcg-materials-diamond-plate", "DiamondPlate007B")},
+    # lawn in the planters, under the shrubs
+    "grass": {"color": ("ambientcg-materials-grass", "Grass005"), "normal": ("ambientcg-materials-grass", "Grass005"),
+              "rough": ("ambientcg-materials-grass", "Grass005"), "ao": ("ambientcg-materials-grass", "Grass005"),
+              "metal": 0.0, "keep_colour": True},
+    # pale bark for the tree trunks
+    "bark": {"color": ("ambientcg-materials-bark", "Bark004"), "normal": ("ambientcg-materials-bark", "Bark004"),
+             "rough": ("ambientcg-materials-bark", "Bark004"), "ao": ("ambientcg-materials-bark", "Bark004"),
+             "metal": 0.0, "keep_colour": True},
 }
 
 SUFFIX = {"color": "Color", "normal": "NormalGL", "rough": "Roughness", "rough_detail": "Roughness", "ao": "AmbientOcclusion",

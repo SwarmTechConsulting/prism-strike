@@ -784,6 +784,18 @@ def _rain_loop():
 
 
 
+@sfx("launch_pad")
+def _launch_pad():
+    # Its own random source, so adding it leaves every other sound and the music unchanged.
+    d = 0.75
+    k = int(d * R)
+    n = np.random.default_rng(7101).uniform(-1, 1, k)
+    whoosh = sweep_lp(n, 300, 6000) * adsr(k, 0.02, 0.25, 0.35, 0.35) * 0.55
+    thump = sweep(140, 45, d) * env(k, 0.001, 0.08) * 1.1
+    zing = sweep(380, 1500, d, shape="saw") * adsr(k, 0.01, 0.2, 0.3, 0.3) * 0.12
+    return reverb(soft_clip(whoosh + thump + lp(zing, 3500), 1.3), 0.8, 0.22)
+
+
 def note_hz(midi):
     return 440.0 * 2 ** ((midi - 69) / 12)
 

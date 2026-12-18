@@ -11,5 +11,11 @@ Texture sets in this folder come from [ambientCG](https://ambientcg.com), dedica
 | `terrazzo/` | Neon Vault's polished dark floor | ambientCG Terrazzo003 |
 | `suit/` | hero undersuit weave (object-space detail) | ambientCG Fabric012 |
 | `pearl/` | hero armour and first-person weapon grain (normal and roughness only) | ambientCG Plastic013A |
+| `concrete/` | the megastructure under and around the decks, billboard frames, airship hulls | ambientCG Concrete007 |
+| `marble/` | Halo Crescent's hub floor | ambientCG Marble012 |
+| `marble_dark/` | Neon Vault's stage | ambientCG Marble017 |
+| `tread/` | ramps (pearl outdoors, graphite in Neon Vault) | ambientCG DiamondPlate007B |
+| `grass/` | lawns in the planters | ambientCG Grass005 |
+| `bark/` | tree trunks | ambientCG Bark004 |
 
 To swap one, change its entry in `fetch_cc0.py` and run `python3 godot/tools/materials/fetch_cc0.py <name>`. Maps fall back to the generated textures in `art/arena/textures/` when a folder is missing.

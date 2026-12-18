@@ -51,6 +51,9 @@ Versioning: adding a field keeps `/1`. Renaming or removing a field bumps to `/2
 | `damage_taken` | int | |
 | `headshot_kills` | int | kills whose final hit was a headshot |
 | `damage_by` | object | `damage` split by source: `{"weapon": int, "ability": int, "ultimate": int}` (game 0.5+; drones, mines and the orb count as ability, the turret, beam and meteors as ultimate) |
+| `ult_kills` | int | kills whose final hit came from this hero's ultimate (beam, meteors, turret, shockwave, aura) |
+| `ult_charge_s` | number | average seconds this player took to charge an ultimate (from joining or from the last ultimate); 0 if none charged |
+| `ults_charged` | int | how many ultimates reached full charge (the count behind `ult_charge_s`) |
 | `seconds_played` | number | time in the match for this line |
 | `left_early` | bool | the slot changed hands mid-match: a human left (a bot took over) or a bot was replaced by a joining player. The slot's new holder gets its own line. |
 

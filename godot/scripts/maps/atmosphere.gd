@@ -35,6 +35,8 @@ var _spots: Array[SpotLight3D] = []
 var _holo: Node3D
 var _time := 0.0
 var _raining := false
+var _wear: Array[Decal] = []  # soft grime patches that break up the tiling
+var _puddles: Array[Decal] = []  # glossy puddles, shown only in the rain
 
 
 static func load_config(id: String) -> Dictionary:
@@ -89,6 +91,7 @@ func setup(p_map: MapBase, map_root: Node3D) -> void:
 		_build_traffic()
 	_build_spotlights()
 	_build_hologram()
+	_build_wear.call_deferred()
 
 
 func _collect_lamps(n: Node) -> void:
@@ -195,6 +198,10 @@ func _set_wet(wet: bool) -> void:
 		var base: Array = _mat_rough[key]
 		m.roughness = base[0] * (0.28 if wet else 1.0)
 		m.albedo_color = (base[1] as Color).darkened(0.18) if wet else base[1]
+	for d in _puddles:
+		d.visible = wet and Settings.decals >= 1
+	for d in _wear:
+		d.visible = Settings.decals >= 1
 
 
 # ------------------------------------------------------------------ build
@@ -489,6 +496,94 @@ func _build_hologram() -> void:
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.set_meta("tilt", 18.0 + i * 14.0)
 		_holo.add_child(ring)
+
+
+## Surface wear: soft grime patches scattered over the walkable floors so big
+## tiled areas stop looking freshly printed, plus puddles that appear in the rain
+## (glossy, darker patches that pick up the reflections). Projected with decals,
+## so they follow ramps and decks; placed by casting down onto the map.
+func _build_wear() -> void:
+	await get_tree().physics_frame
+	if not is_inside_tree():
+		return
+	var b: Array = cfg.get("bounds", [])
+	if b.size() < 2:
+		return
+	var lo := Vector3(b[0][0], b[0][1], b[0][2])
+	var hi := Vector3(b[1][0], b[1][1], b[1][2])
+	var space := get_world_3d().direct_space_state
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(map_id)
+	var outdoor: bool = cfg.get("outdoor", false)
+	var grime := _wear_texture(false)
+	var puddle := _wear_texture(true)
+	var orm := _puddle_orm()
+	var tint := Color("6a5f86") if outdoor else Color("05030c")
+	var spots := 0
+	var tries := 0
+	var want_wear := 34 if outdoor else 26
+	var want_puddles := 16 if outdoor else 0
+	while spots < want_wear + want_puddles and tries < 600:
+		tries += 1
+		var x := rng.randf_range(lo.x, hi.x)
+		var z := rng.randf_range(lo.z, hi.z)
+		# mirror the map: place pairs at z and -z so neither side looks dirtier
+		for mz in [z, -z]:
+			var q := PhysicsRayQueryParameters3D.create(Vector3(x, hi.y + 2.0, mz), Vector3(x, lo.y - 2.0, mz), 1)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty() or (hit.normal as Vector3).y < 0.97:
+				continue
+			var is_puddle := spots >= want_wear
+			var d := Decal.new()
+			var s := rng.randf_range(2.0, 4.5) if is_puddle else rng.randf_range(3.0, 7.5)
+			d.size = Vector3(s, 0.6, s * rng.randf_range(0.6, 1.0))
+			d.rotation.y = rng.randf() * TAU
+			d.position = hit.position
+			d.texture_albedo = puddle if is_puddle else grime
+			d.modulate = Color("2a2438") if is_puddle else tint
+			d.albedo_mix = 1.0
+			if is_puddle:
+				d.texture_orm = orm
+				d.normal_fade = 0.5
+			d.upper_fade = 0.3
+			d.lower_fade = 0.3
+			d.cull_mask = 1
+			add_child(d)
+			(_puddles if is_puddle else _wear).append(d)
+			spots += 1
+	_set_wet(_raining)
+
+
+## Grime: a soft fbm blotch; puddle: a crisper rounded blob. Alpha carries the shape.
+static func _wear_texture(is_puddle: bool) -> ImageTexture:
+	var n := FastNoiseLite.new()
+	n.seed = 77 if is_puddle else 31
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.fractal_octaves = 2 if is_puddle else 5
+	n.frequency = 0.008 if is_puddle else 0.02
+	var size := 256
+	# no mipmaps: the decal atlas makes its own, and a mipmapped Image renders blank here
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var u := (x - size * 0.5) / (size * 0.5)
+			var v := (y - size * 0.5) / (size * 0.5)
+			var r := sqrt(u * u + v * v)
+			var nv := n.get_noise_2d(x, y) * 0.5 + 0.5
+			var a: float
+			if is_puddle:
+				a = smoothstep(0.42, 0.6, nv + (1.0 - r) * 0.6 - 0.3)
+			else:
+				a = clampf((nv - 0.25) * 2.4, 0.0, 1.0) * pow(clampf(1.0 - r, 0.0, 1.0), 0.6) * 0.85
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	return ImageTexture.create_from_image(img)
+
+
+## Packed occlusion/roughness/metal for puddles: full occlusion, mirror smooth.
+static func _puddle_orm() -> ImageTexture:
+	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	img.fill(Color(1.0, 0.1, 0.0))
+	return ImageTexture.create_from_image(img)
 
 
 # ------------------------------------------------------------------ per frame

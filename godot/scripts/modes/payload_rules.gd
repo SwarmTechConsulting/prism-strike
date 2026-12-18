@@ -105,14 +105,15 @@ func label() -> String:
 
 func status(my_team: String) -> Dictionary:
 	if contested:
-		return {"text": "CORE CONTESTED", "color": Color("ffd166")}
+		return {"text": "CORE CONTESTED", "color": Color("ffd166"), "state": "contested"}
 	var to_red := _len * 0.5 * (1.0 - s)
 	var to_blue := _len * 0.5 * (1.0 + s)
 	if pusher == "":
-		return {"text": "CORE IDLE · STAND NEXT TO IT TO PUSH", "color": Color("e8e2ff")}
+		return {"text": "CORE IDLE · STAND NEXT TO IT TO PUSH", "color": Color("e8e2ff"), "state": "neutral"}
 	var metres: float = to_red if pusher == "blue" else to_blue
 	var who := "YOUR TEAM PUSHING" if pusher == my_team else "ENEMY PUSHING"
-	return {"text": "%s · %d M TO THE %s GATE" % [who, int(ceil(metres)), "RED" if pusher == "blue" else "BLUE"], "color": team_color(pusher)}
+	return {"text": "%s · %d M TO THE %s GATE" % [who, int(ceil(metres)), "RED" if pusher == "blue" else "BLUE"], "color": team_color(pusher),
+		"state": "friendly" if pusher == my_team else "enemy"}
 
 
 func marker() -> Vector3:
@@ -126,6 +127,10 @@ func bot_goal(bot: Combatant) -> Vector3:
 	var side := (pd[1] as Vector3).cross(Vector3.UP)
 	var off := float(absi(hash(bot.display_name)) % 5 - 2) * 0.9
 	return (pd[0] as Vector3) + side * off
+
+
+func needs_contest(team: String) -> bool:
+	return contested or (pusher != "" and pusher != team)
 
 
 func hold_radius() -> float:

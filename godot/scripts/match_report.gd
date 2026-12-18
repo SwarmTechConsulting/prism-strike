@@ -68,6 +68,9 @@ static func player_line(game: Node, c: Combatant, slot: int, mvp: bool, left_ear
 		"damage_taken": roundi(c.damage_taken),
 		"damage_by": {"weapon": roundi(c.damage_by.weapon), "ability": roundi(c.damage_by.ability), "ultimate": roundi(c.damage_by.ultimate)},
 		"headshot_kills": c.headshot_kills,
+		"ult_kills": c.ult_kills,
+		"ult_charge_s": snappedf(_mean(c.ult_charge_times), 0.1),  # average seconds to charge an ultimate; 0 if none charged
+		"ults_charged": c.ult_charge_times.size(),
 		"seconds_played": snappedf(maxf(0.0, game.elapsed - c.joined_at), 0.1),
 		"left_early": left_early,
 	}
@@ -84,3 +87,12 @@ static func uuid4() -> String:
 	b[8] = (b[8] & 0x3f) | 0x80
 	var h := b.hex_encode()
 	return "%s-%s-%s-%s-%s" % [h.substr(0, 8), h.substr(8, 4), h.substr(12, 4), h.substr(16, 4), h.substr(20, 12)]
+
+
+static func _mean(xs: Array) -> float:
+	if xs.is_empty():
+		return 0.0
+	var t := 0.0
+	for x in xs:
+		t += float(x)
+	return t / xs.size()

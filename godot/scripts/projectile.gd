@@ -12,6 +12,8 @@ var homing := false
 var gravity := 0.0
 var life := 6.0
 var source := "ability"  # Seeker Orb is an ability, meteors are an ultimate
+var cap_group := ""  # Meteor Chorus: one id per cast, so a target is hit by at most cap_hits meteors
+var cap_hits := 0
 var puppet := false  # online client copy: flies, but the host decides where it bursts
 
 
@@ -53,6 +55,8 @@ func _physics_process(delta: float) -> void:
 			if d < best_d:
 				best = e
 				best_d = d
+		if best and best == game.player and game.hud:
+			game.hud.threat("SEEKER ORB", global_position)
 		if best:
 			var steer := (best.global_position + Vector3(0, 1, 0) - global_position).normalized() * 30.0
 			vel = vel.lerp(steer, minf(1.0, delta * 2.2))
@@ -78,5 +82,5 @@ func _physics_process(delta: float) -> void:
 
 
 func _burst(at: Vector3) -> void:
-	game.explode(at, radius, damage, owner_c, 0.0, source)
+	game.explode(at, radius, damage, owner_c, 0.0, source, cap_group, cap_hits)
 	queue_free()
