@@ -60,7 +60,7 @@ export const HEROES = [
       name: "Ram Plate",
       kind: "dash",
       cooldown: 8,
-      detail: "Charge nine metres forward, smashing anyone in the path for 45.",
+      detail: "Charge six metres forward, smashing anyone in the path for 45.",
     },
     ultimate: {
       name: "Kinetic Overdrive",
