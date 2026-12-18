@@ -58,6 +58,10 @@ var _screenshot_path := ""
 var _start_hero := ""
 var _view := PackedFloat64Array()  # --view=x,y,z,tx,ty,tz: fixed camera for map screenshots
 var _screen := ""  # --screen=title|select|settings|pause|results for UI screenshots
+var _perf := false
+var _perf_t := 0.0
+var _perf_frames := 0
+var _perf_worst := 0.0
 var _shot_at := -1.0  # --shot-at=S: take the screenshot S seconds into the match (with --autotest and --view for objective shots)
 var _shot_wait := 0.0
 var _spectator: Camera3D
@@ -103,6 +107,8 @@ func _ready() -> void:
 			_wait_players = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--shot-at="):
 			_shot_at = float(arg.get_slice("=", 1))
+		elif arg == "--perf":  # print frame timings once a second (performance checks)
+			_perf = true
 		elif arg.begins_with("--map="):
 			want_map = arg.get_slice("=", 1)
 		elif arg.begins_with("--mode="):
@@ -272,6 +278,7 @@ func load_map(id: String) -> void:
 	_map_root.name = "Map"
 	add_child(_map_root)
 	move_child(_map_root, 0)
+	SceneryKit.detail = Settings.quality
 	map = Maps.create(id)
 	map.build_environment(_map_root)
 	nav_region = map.build(_map_root)
@@ -286,6 +293,11 @@ func load_map(id: String) -> void:
 	_map_root.add_child(atmosphere)
 	_spectator.look_at_from_position(map.overview[0], map.overview[1], Vector3.UP)
 	_apply_graphics()
+
+
+## True when the map's scenery was built for another graphics preset.
+func _scenery_stale() -> bool:
+	return SceneryKit.enabled and SceneryKit.detail != Settings.quality
 
 
 func set_mode(id: String) -> void:
@@ -346,6 +358,8 @@ func _build_health_packs() -> void:
 
 func start_match(hero_id: String) -> void:
 	_player_hero = hero_id
+	if _scenery_stale():
+		load_map(map_id)  # graphics preset changed in the menu: rebuild the scenery for it
 	_begin_report()
 	menu.visible = false
 	_setup_rules()
@@ -506,6 +520,8 @@ func _check_end() -> void:
 
 
 func _process(delta: float) -> void:
+	if _perf:
+		_perf_tick(delta)
 	hud.update_hud(delta)
 	if fx_enabled:
 		for c in combatants:
@@ -514,6 +530,30 @@ func _process(delta: float) -> void:
 		_fly_by(delta)
 	if _screenshot_path != "":
 		_screenshot_tick(delta)
+
+
+## --perf: one line a second with frame rate, worst frame and where the time went.
+func _perf_tick(delta: float) -> void:
+	_perf_t += delta
+	_perf_frames += 1
+	_perf_worst = maxf(_perf_worst, delta)
+	if _perf_t < 1.0:
+		return
+	var rs := RenderingServer
+	print("PERF state=%s fps=%.1f worst=%.0fms process=%.1fms physics=%.1fms draws=%d objects=%d prims=%dk vram=%dMB (tex %dMB, buf %dMB) nodes=%d" % [
+		state, _perf_frames / _perf_t, _perf_worst * 1000.0,
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576,
+		rs.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576,
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT)])
+	_perf_t = 0.0
+	_perf_frames = 0
+	_perf_worst = 0.0
 
 
 ## Slow orbit over the arena behind the menus.
@@ -1217,7 +1257,7 @@ func start_net_match(config: Dictionary) -> void:
 	net = _net_node
 	authority = Net.is_host
 	var cfg_map: String = config.get("map", Maps.DEFAULT)
-	if cfg_map != map_id:
+	if cfg_map != map_id or _scenery_stale():
 		load_map(cfg_map)
 	set_mode(config.get("mode", "tdm"))
 	_setup_rules()

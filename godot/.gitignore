@@ -1,5 +1,10 @@
 .godot/
 *.import
+# ...except the 3D textures: Godot's default import keeps them uncompressed with no
+# mipmaps when they are only loaded from scripts, which is very slow on laptop GPUs.
+# These pin VRAM compression + mipmaps (normal maps as RGTC) for every export.
+!art/materials/*/*.jpg.import
+!art/arena/textures/*.png.import
 export/
 # telemetry keys: CI writes this from repository secrets; see docs/telemetry.md
 telemetry.cfg
