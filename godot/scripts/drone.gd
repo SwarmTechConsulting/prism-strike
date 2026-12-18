@@ -119,6 +119,8 @@ func _physics_process(delta: float) -> void:
 	if _scan_t <= 0.0:
 		_scan_t = 0.1
 		_retarget()
+	if locked != null and not is_instance_valid(locked):
+		locked = null  # its combatant left the match
 	if locked and locked == game.player and game.hud:
 		game.hud.threat("TURRET" if fixed else "DRONE", global_position)
 	if fire_cd > 0.0 or puppet or locked == null:
@@ -139,7 +141,7 @@ func _physics_process(delta: float) -> void:
 ## clients run this too, only for the lock laser and the HUD warning.
 func _retarget() -> void:
 	# stay on the current target while it is still alive, in range and in sight
-	if locked and is_instance_valid(locked) and locked.alive and global_position.distance_to(locked.global_position) < RANGE \
+	if is_instance_valid(locked) and locked.alive and global_position.distance_to(locked.global_position) < RANGE \
 			and game.has_line_of_sight(global_position, locked.global_position + Vector3(0, 1.1, 0)):
 		return
 	var best: Combatant = null

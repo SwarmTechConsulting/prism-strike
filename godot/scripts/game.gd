@@ -1303,6 +1303,11 @@ func replace_combatant(old: Combatant, slot: Dictionary) -> Combatant:
 			n.target = null
 		elif "owner_c" in n and n.owner_c == old:
 			n.owner_c = c
+		if n is WispDrone and n.locked == old:
+			n.locked = null
+	for t in squad_focus:
+		if squad_focus[t] == old:
+			squad_focus[t] = null
 	return c
 
 

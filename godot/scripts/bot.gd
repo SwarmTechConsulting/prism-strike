@@ -193,7 +193,8 @@ func _push_goal() -> Vector3:
 ## squad's focus, for low health, and for whoever threatens a teammate in trouble.
 func _target_score(e: Combatant, protect: Array) -> float:
 	var score := global_position.distance_to(e.global_position)
-	if e == game.squad_focus.get(team):
+	var focus = game.squad_focus.get(team)
+	if is_instance_valid(focus) and e == focus:
 		score *= 0.6
 	score *= lerpf(0.65, 1.0, clampf(e.hp / e.max_hp, 0.0, 1.0))
 	if not protect.is_empty() and e == protect[1]:
@@ -234,7 +235,9 @@ static func update_squad_focus(g: Node, t: String) -> void:
 	var best: Combatant = null
 	var best_s := INF
 	var cur_s := INF
-	var cur: Combatant = g.squad_focus.get(t)
+	var cur_v = g.squad_focus.get(t)
+	# the focus can be freed when a player drops out and a bot takes the slot
+	var cur: Combatant = cur_v if is_instance_valid(cur_v) else null
 	for e in g.combatants:
 		if not e.alive or e.team == t:
 			continue
