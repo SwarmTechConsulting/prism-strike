@@ -173,6 +173,8 @@ def summarise(rows, heroes):
             "hs_kill_pct": sum(int(r.get("headshot_kills", 0)) for r in rs) / max(1, kills),
             "mvp_rate": sum(1 for r in rs if r.get("mvp")) / n,
             "split": damage_split(rs),
+            "ult_secs": ult_secs(rs),
+            "ult_kills_per": sum(int(r.get("ult_kills", 0) or 0) for r in rs) / max(1, sum(int(r.get("ultimates", 0)) for r in rs)),
             "flag": flag,
         })
     out.sort(key=lambda s: (ROLE_ORDER.index(s["role"]) if s["role"] in ROLE_ORDER else 9, -s["win_rate"]))
@@ -198,6 +200,14 @@ def damage_split(rs):
     return " / ".join(f"{tot[k] / total:.0%}" for k in ("weapon", "ability", "ultimate"))
 
 
+def ult_secs(rs):
+    """Average seconds to charge an ultimate, weighted by how many were charged (game 0.7+); 0 if unknown."""
+    n = sum(int(r.get("ults_charged", 0) or 0) for r in rs)
+    if n == 0:
+        return 0.0
+    return sum(float(r.get("ult_charge_s", 0) or 0) * int(r.get("ults_charged", 0) or 0) for r in rs) / n
+
+
 def r_role(rs, h):
     return h.get("className") or next((r.get("role") for r in rs if r.get("role")), "")
 
@@ -217,11 +227,11 @@ def load_heroes():
 # ------------------------------------------------------------------ output
 def text_table(stats, meta):
     lines = [meta, ""]
-    lines.append(f"{'Hero':<10} {'Role':<8} {'Lines':>6} {'Win%':>6} {'95% CI':>13} {'K/D':>5} {'Dmg/10m':>8} {'Heal/10m':>8} {'Abil/min':>8} {'Wpn/Abil/Ult dmg':>17}  Flag")
+    lines.append(f"{'Hero':<10} {'Role':<8} {'Lines':>6} {'Win%':>6} {'95% CI':>13} {'K/D':>5} {'Dmg/10m':>8} {'Heal/10m':>8} {'Abil/min':>8} {'Wpn/Abil/Ult dmg':>17} {'s/ult':>6} {'K/ult':>5}  Flag")
     for s in stats:
         lines.append(
             f"{s['name']:<10} {s['role']:<8} {s['lines']:>6} {s['win_rate']*100:>5.1f}% "
-            f"{s['win_lo']*100:>5.1f}-{s['win_hi']*100:<5.1f}% {s['kd']:>5.2f} {s['damage_10']:>8.0f} {s['healing_10']:>8.0f} {s['abilities_min']:>8.2f} {s['split']:>17}  {s['flag']}"
+            f"{s['win_lo']*100:>5.1f}-{s['win_hi']*100:<5.1f}% {s['kd']:>5.2f} {s['damage_10']:>8.0f} {s['healing_10']:>8.0f} {s['abilities_min']:>8.2f} {s['split']:>17} {s['ult_secs']:>6.0f} {s['ult_kills_per']:>5.2f}  {s['flag']}"
         )
     return "\n".join(lines)
 
@@ -258,6 +268,7 @@ def html_report(stats, meta, n_matches, n_lines):
         ("deaths_10", "Deaths/10m", "{:.1f}"), ("damage_10", "Damage/10m", "{:,.0f}"),
         ("healing_10", "Healing/10m", "{:,.0f}"), ("taken_10", "Taken/10m", "{:,.0f}"),
         ("abilities_min", "Abilities/min", "{:.2f}"), ("ults_10", "Ults/10m", "{:.2f}"),
+        ("ult_secs", "Secs to ult", "{:.0f}"), ("ult_kills_per", "Kills per ult", "{:.2f}"),
         ("hs_kill_pct", "Headshot kills", "{:.0%}"), ("mvp_rate", "MVP", "{:.0%}"),
         ("split", "Damage: weapon / ability / ult", "{}"), ("flag", "Flag", "{}"),
     ]
@@ -317,7 +328,7 @@ th {{ color:var(--text-secondary); font-weight:600; font-size:13px; }} td.num {{
 <div class="legend"><span><span class="sw fighter"></span>Fighter</span><span><span class="sw mage"></span>Mage</span><span><span class="sw healer"></span>Healer</span></div>
 {svg_win_chart(stats)}
 <h2>Per hero</h2>
-<p class="note">Rates are per 10 minutes on the field, so heroes who joined late or left early compare fairly. Healing counts hero healing only, not health packs.</p>
+<p class="note">Rates are per 10 minutes on the field, so heroes who joined late or left early compare fairly. Healing counts hero healing only, not health packs. Secs to ult is the average time from joining (or the last ultimate) to a full charge; Kills per ult counts kills whose final hit came from the ultimate.</p>
 <div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>
 </div></body></html>
 """

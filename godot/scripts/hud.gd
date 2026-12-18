@@ -51,7 +51,13 @@ var _death_timer: Label
 var _death_bar: ColorRect
 var _countdown: Label
 
-var _hurt_dirs: Array = []  # [world position of attacker, time left]
+var _hurt_dirs: Array = []  # [world position of attacker, time left, colour]
+var _hurt_by := ""  # "BULWARK · BREACH SCATTERGUN": who hit you last and with what
+var _hurt_by_color := Color.WHITE
+var _hurt_by_t := 0.0
+var _threats := {}  # kind -> [world position, time left]: drones, turrets, orbs and mines aimed at you
+var _obj_badge: Control
+var _obj_state := {}
 var _hit_t := 0.0
 var _hit_color := Color.WHITE
 var _hit_max := 0.2
@@ -152,6 +158,12 @@ func _build_score() -> void:
 	_objective.custom_minimum_size = Vector2(720, 0)
 	_objective.add_theme_constant_override("outline_size", 8)
 	_objective.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.1, 0.85))
+	# objective state badge between the scores: shape + colour + capture progress
+	_obj_badge = Control.new()
+	_obj_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_badge.position = Vector2(0, 132)
+	_obj_badge.draw.connect(_draw_obj_badge)
+	top.add_child(_obj_badge)
 	# on-screen marker over the objective, clamped to the screen edge when it is off screen
 	_marker = Control.new()
 	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -348,6 +360,13 @@ func update_hud(delta: float) -> void:
 	for d in _hurt_dirs:
 		d[1] -= delta
 	_hurt_dirs = _hurt_dirs.filter(func(d): return d[1] > 0.0)
+	_hurt_by_t = maxf(0.0, _hurt_by_t - delta)
+	for k in _threats.keys():
+		_threats[k][1] -= delta
+		if _threats[k][1] <= 0.0:
+			_threats.erase(k)
+	if game.player and game.player.alive and game.in_warning_zone(game.player.global_position):
+		threat("METEOR", game.player.global_position)
 	_flash_a = move_toward(_flash_a, 0.0, delta * 1.6)
 	_flash.color.a = _flash_a
 	_crosshair.queue_redraw()
@@ -417,6 +436,8 @@ func _update_objective() -> void:
 	var st: Dictionary = game.rules.status(my_team) if game.rules else {}
 	_objective.text = st.get("text", "")
 	_objective.add_theme_color_override("font_color", st.get("color", UiKit.PEARL))
+	_obj_state = st
+	_obj_badge.queue_redraw()
 	var at: Vector3 = game.rules.marker() if game.rules else Vector3.INF
 	var cam := get_viewport().get_camera_3d()
 	_marker.visible = at != Vector3.INF and cam != null and game.state == "playing"
@@ -433,7 +454,7 @@ func _update_objective() -> void:
 		clamped.y = vp.y - margin.y
 	_marker.position = clamped
 	var d := int(cam.global_position.distance_to(at))
-	_marker_label.text = "◆\n%d M" % d
+	_marker_label.text = "%s\n%d M" % [{"friendly": "OURS", "enemy": "THEIRS", "contested": "CONTESTED"}.get(st.get("state", ""), "◆"), d]
 	_marker_label.add_theme_color_override("font_color", st.get("color", UiKit.CYAN))
 	_marker_label.add_theme_font_size_override("font_size", 20)
 
@@ -551,6 +572,15 @@ func _draw_crosshair() -> void:
 			var to: Vector3 = d[0] - p.global_position
 			var ang := atan2(fwd.x * to.z - fwd.z * to.x, fwd.x * to.x + fwd.z * to.z)
 			c.draw_arc(Vector2.ZERO, 110.0, ang - PI / 2 - 0.3, ang - PI / 2 + 0.3, 20, Color(1, 0.25, 0.4, d[1] * 0.9), 7.0, true)
+			# a small tick in the attacker's hero colour on the outside of the arc
+			var tip := Vector2(cos(ang - PI / 2), sin(ang - PI / 2))
+			c.draw_line(tip * 118.0, tip * 132.0, Color(d[2] if d.size() > 2 else Color.WHITE, d[1]), 5.0, true)
+		if _hurt_by_t > 0.0:
+			var fb := UiKit.font("display_semi")
+			var a := minf(1.0, _hurt_by_t * 2.0)
+			c.draw_string_outline(fb, Vector2(-220, 168), _hurt_by, HORIZONTAL_ALIGNMENT_CENTER, 440, 17, 6, Color(0.04, 0.02, 0.1, 0.8 * a))
+			c.draw_string(fb, Vector2(-220, 168), _hurt_by, HORIZONTAL_ALIGNMENT_CENTER, 440, 17, Color(_hurt_by_color, a))
+		_draw_threats(c, p, fwd)
 	_draw_hit_marker(c)
 
 
@@ -600,9 +630,75 @@ func hit_marker(head: bool, lethal: bool, amount := 10.0) -> void:
 	_hit_color = UiKit.RED if lethal else (UiKit.GOLD if head else Color.WHITE)
 
 
-func hurt(amount: float, from: Vector3) -> void:
+## `who` and `what` name the attacker and the weapon or ability ("" when unknown).
+func hurt(amount: float, from: Vector3, who := "", what := "", color := Color.WHITE) -> void:
 	_flash_a = clampf(_flash_a + amount / 200.0, 0.0, 0.3)
-	_hurt_dirs.append([from, 1.0])
+	_hurt_dirs.append([from, 1.0, color])
+	if who != "":
+		_hurt_by = who if what == "" else "%s  ·  %s" % [who, what]
+		_hurt_by_color = color
+		_hurt_by_t = 1.6
+
+
+## Something is aimed at the local player: call every frame while it lasts.
+## kind: DRONE, TURRET, SEEKER ORB, MINE, METEOR.
+func threat(kind: String, at: Vector3) -> void:
+	_threats[kind] = [at, 0.2]
+
+
+const THREAT_TEXT := {"DRONE": "DRONE LOCKED ON", "TURRET": "TURRET LOCKED ON", "SEEKER ORB": "SEEKER ORB HOMING", "MINE": "MINE NEARBY", "METEOR": "METEOR INCOMING · MOVE"}
+
+
+func _draw_threats(c: Control, p: Combatant, fwd: Vector3) -> void:
+	if _threats.is_empty():
+		return
+	var amber := Color("ffb347")
+	var pulse := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 70.0)
+	var lines: Array[String] = []
+	for k in _threats:
+		lines.append(THREAT_TEXT.get(k, k))
+		if k == "METEOR":
+			continue
+		var to: Vector3 = _threats[k][0] - p.global_position
+		var ang := atan2(fwd.x * to.z - fwd.z * to.x, fwd.x * to.x + fwd.z * to.z) - PI / 2
+		var dir := Vector2(cos(ang), sin(ang))
+		var side := Vector2(-dir.y, dir.x)
+		var tip := dir * 150.0
+		c.draw_colored_polygon(PackedVector2Array([tip + dir * 14.0, tip + side * 9.0, tip - side * 9.0]), Color(amber, pulse))
+	var f := UiKit.font("display")
+	var text := "⚠ " + "   ·   ".join(lines)
+	c.draw_string_outline(f, Vector2(-300, -150), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 20, 7, Color(0.04, 0.02, 0.1, 0.85))
+	c.draw_string(f, Vector2(-300, -150), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(amber, pulse))
+
+
+## Objective badge: one shape per state, so control reads without the text.
+##   neutral: hollow ring   friendly: filled circle   enemy: filled triangle
+##   contested: flashing amber crossed diamond. The outer arc is capture progress.
+func _draw_obj_badge() -> void:
+	var st := _obj_state
+	if not st.has("state") or game.state != "playing":
+		return
+	var c := _obj_badge
+	var col: Color = st.get("color", UiKit.PEARL)
+	var r := 15.0
+	c.draw_circle(Vector2.ZERO, r + 9.0, Color(0.06, 0.04, 0.14, 0.7))
+	match st.state:
+		"neutral":
+			c.draw_arc(Vector2.ZERO, r * 0.75, 0, TAU, 32, Color("e8e2ff"), 3.5, true)
+		"friendly":
+			c.draw_circle(Vector2.ZERO, r * 0.8, col)
+		"enemy":
+			c.draw_colored_polygon(PackedVector2Array([Vector2(0, -r), Vector2(r * 0.95, r * 0.7), Vector2(-r * 0.95, r * 0.7)]), col)
+		"contested":
+			var on := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.3
+			var amber := Color("ffd166") if on else Color("ff8a3d")
+			c.draw_colored_polygon(PackedVector2Array([Vector2(0, -r), Vector2(r, 0), Vector2(0, r), Vector2(-r, 0)]), amber)
+			c.draw_line(Vector2(-5, -5), Vector2(5, 5), Color(0.1, 0.05, 0.15), 3.0, true)
+			c.draw_line(Vector2(-5, 5), Vector2(5, -5), Color(0.1, 0.05, 0.15), 3.0, true)
+	var prog: float = st.get("progress", 0.0)
+	if prog > 0.01 and st.get("capturing", "") != "":
+		var cc: Color = UiKit.BLUE if st.capturing == "blue" else UiKit.RED
+		c.draw_arc(Vector2.ZERO, r + 6.0, -PI / 2, -PI / 2 + TAU * prog, 40, cc, 4.0, true)
 
 
 ## Kill feed row. Rows the player is part of get a gold edge.

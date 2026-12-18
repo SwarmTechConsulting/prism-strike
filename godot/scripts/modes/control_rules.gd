@@ -91,7 +91,8 @@ func _process(_delta: float) -> void:
 		return
 	var col: Color = team_color(owner_team) if owner_team != "" else Color("e8e2ff")
 	if contested:
-		col = Color("ffd166")
+		# contested: amber, flashing, so it never reads as either team's colour
+		col = Color("ffd166") if fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.3 else Color("ff8a3d")
 	_ring_mat.albedo_color = col
 	_ring_mat.emission = col
 	_beam_mat.albedo_color = Color(col, 0.07)
@@ -113,15 +114,24 @@ func label() -> String:
 	return "%s · FIRST TO %d" % [mode.get("name", "PRISM CONTROL").to_upper(), int(mode.get("target", 100))]
 
 
+## HUD state. "state" is one of neutral, friendly, enemy, contested: the HUD draws a
+## fixed shape for each (hollow ring, filled circle, triangle, crossed diamond), so
+## control reads at a glance without relying on the team counts or colour alone.
+## "progress" is the capture progress (0..1) and "capturing" the team doing it.
 func status(my_team: String) -> Dictionary:
+	var base := {"progress": cap_progress, "capturing": cap_team, "owner": owner_team}
 	if contested:
-		return {"text": "ZONE CONTESTED", "color": Color("ffd166")}
-	if cap_team != "" and cap_progress > 0.01:
+		base.merge({"text": "ZONE CONTESTED · SCORING STOPPED", "color": Color("ffd166"), "state": "contested"})
+	elif cap_team != "" and cap_progress > 0.01:
 		var verb := "CAPTURING" if cap_team == my_team else "ENEMY CAPTURING"
-		return {"text": "%s  %d%%" % [verb, int(cap_progress * 100.0)], "color": team_color(cap_team)}
-	if owner_team == "":
-		return {"text": "STAND IN THE ZONE TO CAPTURE IT", "color": Color("e8e2ff")}
-	return {"text": "YOUR TEAM HOLDS THE ZONE" if owner_team == my_team else "ENEMY HOLDS THE ZONE", "color": team_color(owner_team)}
+		var st := "neutral" if owner_team == "" else ("friendly" if owner_team == my_team else "enemy")
+		base.merge({"text": "%s  %d%%" % [verb, int(cap_progress * 100.0)], "color": team_color(cap_team), "state": st})
+	elif owner_team == "":
+		base.merge({"text": "NEUTRAL ZONE · STAND IN IT TO CAPTURE", "color": Color("e8e2ff"), "state": "neutral"})
+	else:
+		var mine := owner_team == my_team
+		base.merge({"text": "YOUR TEAM HOLDS THE ZONE" if mine else "ENEMY HOLDS THE ZONE", "color": team_color(owner_team), "state": "friendly" if mine else "enemy"})
+	return base
 
 
 func marker() -> Vector3:
@@ -130,6 +140,10 @@ func marker() -> Vector3:
 
 func bot_goal(bot: Combatant) -> Vector3:
 	return map.zone_center + spread_for(bot, map.zone_radius * 0.7)
+
+
+func needs_contest(team: String) -> bool:
+	return contested or (owner_team != "" and owner_team != team) or (cap_team != "" and cap_team != team and cap_progress > 0.05)
 
 
 func hold_radius() -> float:

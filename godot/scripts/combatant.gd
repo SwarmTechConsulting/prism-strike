@@ -18,7 +18,7 @@ const CROUCH_MULT := 0.55
 const SLIDE_BOOST := 1.25
 const SLIDE_TIME := 0.75
 const DASH_SPEED := 26.0
-const DASH_TIME := 0.22
+const DASH_TIME := 0.35  # 26 m/s for 0.35 s: Ram Plate covers the nine metres its description promises
 const ULT_PER_DAMAGE := 0.38
 const ULT_PER_HEAL := 0.27  # healing charges the ultimate a little slower than damage
 const HEAD_HEIGHT := 1.45
@@ -79,6 +79,11 @@ var headshot_kills := 0
 var joined_at := 0.0  # game.elapsed when this combatant entered the match
 var hub_id := ""  # linked web hub account, set by the Hub autoload; "" for bots and unlinked players
 var last_hit_head := false  # was the most recent hit taken a headshot (for the kill feed)
+var last_hit_source := "weapon"  # weapon, ability or ultimate: what the most recent hit taken came from
+var ult_kills := 0  # kills where the killing blow came from this hero's ultimate
+var ult_charge_times: Array[float] = []  # seconds each ultimate took to charge, for ult pacing
+var _ult_charge_from := -1.0  # game.elapsed when the current charge started
+var _capped_hits := {}  # Meteor Chorus cast id -> hits taken from it (per-target cap)
 
 var _step_t := 0.0
 var _was_on_floor := true
@@ -187,6 +192,48 @@ func _build_body() -> void:
 		for n in [_body_mesh, plate, visor]:
 			n.visible = false
 		visual.add_child(model.root)
+		model.set_team_rim(tc)
+	_build_team_marker(tc)
+
+
+## Overhead team marker: allies get their callsign in team blue (seen through walls,
+## as in most team shooters), enemies a red chevron that walls do hide. Sized in
+## screen space, so a hero far down a long lane still reads as friend or foe.
+var _marker: Label3D
+
+
+func _build_team_marker(tc: Color) -> void:
+	if game == null or not game.fx_enabled:
+		return
+	_marker = Label3D.new()
+	_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_marker.fixed_size = true
+	_marker.pixel_size = 0.0007
+	_marker.font_size = 30
+	_marker.outline_size = 9
+	_marker.outline_modulate = Color(0.04, 0.02, 0.1, 0.8)
+	_marker.position = Vector3(0, 2.35, 0)
+	_marker.modulate = tc
+	_marker.visible = false
+	add_child(_marker)
+
+
+## Called by the game each frame for the local view.
+func update_team_marker(viewer: Combatant) -> void:
+	if _marker == null:
+		return
+	if viewer == null or viewer == self or not alive or not visible:
+		_marker.visible = false
+		return
+	_marker.visible = true
+	if viewer.team == team:
+		_marker.text = str(hero.get("callsign", display_name))
+		_marker.no_depth_test = true
+		_marker.font_size = 22
+	else:
+		_marker.text = "▼"
+		_marker.no_depth_test = false
+		_marker.font_size = 34
 
 
 # ------------------------------------------------------------------ aim hooks
@@ -470,6 +517,30 @@ static func _ray_capsule(origin: Vector3, d: Vector3, length: float, feet: Vecto
 	return maxf(0.0, (pts[0] - origin).dot(d) - sqrt(r * r - gap * gap))
 
 
+## Adds ultimate charge, scaled by the hero's ultimate.chargeRate (1.0 unless a hero
+## is tuned to charge faster or slower), and records how long each ultimate took.
+func add_ult_charge(amount: float) -> void:
+	if amount <= 0.0 or ult_charge >= 100.0:
+		return
+	if _ult_charge_from < 0.0:
+		_ult_charge_from = joined_at
+	ult_charge = minf(100.0, ult_charge + amount * float(hero.get("ultimate", {}).get("chargeRate", 1.0)))
+	if ult_charge >= 100.0 and game:
+		ult_charge_times.append(maxf(0.0, game.elapsed - _ult_charge_from))
+
+
+## Area bursts with a per-target cap (Meteor Chorus): true while this target can still
+## be hit by the group, and counts the hit.
+func take_capped_hit(group: String, cap: int) -> bool:
+	var n: int = _capped_hits.get(group, 0)
+	if cap > 0 and n >= cap:
+		return false
+	if _capped_hits.size() > 16:
+		_capped_hits.clear()  # old casts; ids are unique per cast
+	_capped_hits[group] = n + 1
+	return true
+
+
 ## Hook for the player's camera recoil.
 func on_fired() -> void:
 	pass
@@ -554,15 +625,17 @@ func use_ultimate() -> bool:
 				if a.global_position.distance_to(global_position) < 10.0:
 					a.shield = maxf(a.shield, 40.0)
 			game.spawn_ring(global_position, color, 10.0)
-		"teamHeal":  # Aegis: Aegis Bloom, 160 heal and 60 overshield to every ally
+		"teamHeal":  # Aegis: Aegis Bloom, heal and overshield to every ally (numbers in the hero data)
+			var ult: Dictionary = hero.get("ultimate", {})
 			for a in game.allies_of(self):
-				a.heal(160.0, self)
-				a.shield = maxf(a.shield, 60.0)
+				a.heal(float(ult.get("heal", 110.0)), self)
+				a.shield = maxf(a.shield, float(ult.get("shield", 60.0)))
 				game.spawn_ring(a.global_position, Color("22d3a8"), 4.0)
 				game.heal_fx(a, Color("22d3a8"))
 		_:
 			return false
 	ult_charge = 0.0
+	_ult_charge_from = game.elapsed
 	ultimates_used += 1
 	game.ultimates_used += 1
 	game.play_sfx(ULT_SOUND.get(hero.get("ultimate", {}).get("kind", ""), "ultimate"), global_position, 2.0)
@@ -601,6 +674,7 @@ func take_damage(amount: float, attacker: Combatant, head: bool, source := "weap
 	if attacker:
 		last_attacker_pos = attacker.global_position
 	last_hit_head = head
+	last_hit_source = source
 	var absorbed := minf(shield, amount)
 	shield -= absorbed
 	var to_hp := amount - absorbed
@@ -611,7 +685,7 @@ func take_damage(amount: float, attacker: Combatant, head: bool, source := "weap
 		attacker.damage_dealt += dealt
 		attacker.damage_by[source] = attacker.damage_by.get(source, 0.0) + dealt
 		if source != "ultimate":  # an ultimate's own damage never refills the ultimate
-			attacker.ult_charge = minf(100.0, attacker.ult_charge + dealt * ULT_PER_DAMAGE)
+			attacker.add_ult_charge(dealt * ULT_PER_DAMAGE)
 	var lethal := hp <= 0.0
 	if model and not lethal:
 		model.on_hit(dealt >= 30.0 or head)
@@ -626,6 +700,8 @@ func die(killer: Combatant) -> void:
 	deaths += 1
 	if killer and killer != self and last_hit_head:
 		killer.headshot_kills += 1
+	if killer and killer != self and last_hit_source == "ultimate":
+		killer.ult_kills += 1
 	respawn_t = RESPAWN_TIME
 	dash_t = 0.0
 	_pad_speed = 0.0
@@ -701,7 +777,7 @@ func heal(amount: float, healer: Combatant = null) -> void:
 		if alive and is_instance_valid(healer):
 			healer.healing_done += hp - before
 			# healing charges the ultimate too, so healers aren't left on half the ult rate of everyone else
-			healer.ult_charge = minf(100.0, healer.ult_charge + (hp - before) * ULT_PER_HEAL)
+			healer.add_ult_charge((hp - before) * ULT_PER_HEAL)
 
 
 ## Knockback. Online, a remote human's body moves on its owner's machine (see NetPuppet).

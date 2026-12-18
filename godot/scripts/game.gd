@@ -70,6 +70,9 @@ var _quitting := false
 var _net_node: NetMatch
 var _map_root: Node3D
 var _decals: Array[Decal] = []
+var squad_focus := {"blue": null, "red": null}  # shared bot focus target per team (see Bot.update_squad_focus)
+var squad_focus_t := {"blue": 0.0, "red": 0.0}  # game.elapsed when each team's focus is next reviewed
+var _warn_zones: Array = []  # [centre, radius, end time in seconds]: live ground warnings
 var atmosphere: Atmosphere
 var _lineup := {"blue": [], "red": []}  # --blue= / --red= hero picks for autotest balance sims
 static var _cli_net_done := false  # --host / --join only apply to the first launch, not to scene reloads
@@ -504,6 +507,9 @@ func _check_end() -> void:
 
 func _process(delta: float) -> void:
 	hud.update_hud(delta)
+	if fx_enabled:
+		for c in combatants:
+			c.update_team_marker(player if state == "playing" or state == "countdown" else null)
 	if state == "menu" or state == "ended":
 		_fly_by(delta)
 	if _screenshot_path != "":
@@ -544,7 +550,8 @@ func on_hit(attacker: Combatant, victim: Combatant, amount: float, head: bool, l
 	if attacker and attacker == player:
 		local_hit_feedback(victim.global_position, amount, head, lethal)
 	if victim == player:
-		local_hurt_feedback(amount, attacker.global_position if attacker else victim.global_position)
+		var info := hit_source_info(attacker, victim.last_hit_source)
+		local_hurt_feedback(amount, attacker.global_position if attacker else victim.global_position, info[0], info[1], info[2])
 	if net:
 		net.on_hit(attacker, victim, amount, head, lethal)
 
@@ -558,8 +565,8 @@ func local_hit_feedback(victim_pos: Vector3, amount: float, head: bool, lethal: 
 		player.add_shake(0.25)
 
 
-func local_hurt_feedback(amount: float, from: Vector3) -> void:
-	hud.hurt(amount, from)
+func local_hurt_feedback(amount: float, from: Vector3, who := "", what := "", color := Color.WHITE) -> void:
+	hud.hurt(amount, from, who, what, color)
 	play_ui("hurt")
 
 
@@ -578,6 +585,32 @@ func _on_died(victim: Combatant, killer: Combatant) -> void:
 		hud.elimination(victim, victim.last_hit_head)
 
 
+## [callsign, weapon/ability/ultimate name, hero colour] for the "hit by" HUD line.
+static func hit_source_info(attacker: Combatant, source: String) -> Array:
+	if attacker == null or not is_instance_valid(attacker):
+		return ["", "", Color.WHITE]
+	var what := ""
+	match source:
+		"ability":
+			what = attacker.hero.get("ability", {}).get("name", "")
+		"ultimate":
+			what = attacker.hero.get("ultimate", {}).get("name", "")
+		_:
+			what = attacker.weapon.get("name", "")
+	return [str(attacker.hero.get("callsign", "")), what.to_upper(), Color(attacker.hero.get("glow", "#ffffff"))]
+
+
+## Is this point inside a live ground warning (Meteor Chorus landing circles)?
+func in_warning_zone(at: Vector3) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	_warn_zones = _warn_zones.filter(func(z): return z[2] > now)
+	for z in _warn_zones:
+		var off: Vector3 = at - z[0]
+		if Vector2(off.x, off.z).length() < z[1] and absf(off.y) < 3.0:
+			return true
+	return false
+
+
 func has_line_of_sight(from: Vector3, to: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, to, Combatant.WORLD_MASK)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
@@ -590,11 +623,14 @@ func area_damage(center: Vector3, radius: float, damage: float, owner_c: Combata
 
 
 ## Burst damage that drops to 70% at the edge, as in the web prototype. `slow` seconds of slow.
-func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow := 0.0, source := "ability") -> void:
+## With a `cap_group`, each enemy takes damage from at most `cap_hits` bursts of that group.
+func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow := 0.0, source := "ability", cap_group := "", cap_hits := 0) -> void:
 	for e in enemies_of(owner_c):
 		var centre := e.global_position + Vector3(0, 0.9, 0)
 		var d := centre.distance_to(at)
 		if d <= radius and has_line_of_sight(at + Vector3(0, 0.3, 0), centre):
+			if cap_group != "" and not e.take_capped_hit(cap_group, cap_hits):
+				continue
 			e.take_damage(damage * (1.0 - 0.3 * d / radius), owner_c, false, source)
 			if slow > 0.0:
 				e.slow_t = maxf(e.slow_t, slow)
@@ -606,31 +642,102 @@ func explode(at: Vector3, radius: float, damage: float, owner_c: Combatant, slow
 	play_sfx("explosion", at, 0.0, true)
 
 
-func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3, source := "ability") -> void:
+func spawn_projectile(owner_c: Combatant, at: Vector3, vel: Vector3, damage: float, radius: float, homing: bool, gravity: float, size := 0.3, source := "ability", cap_group := "", cap_hits := 0) -> void:
 	var p := Projectile.new()
 	p.source = source
+	p.cap_group = cap_group
+	p.cap_hits = cap_hits
 	add_child(p)
 	p.setup(self, owner_c, at, vel, damage, radius, homing, gravity, size)
 	if net:
 		net.register_entity(p, "proj", owner_c, [at, vel, damage, radius, homing, gravity, size])
 
 
+## Meteor Chorus. Meteors land one after another, each landing spot glows on the
+## ground before it hits (a red warning circle that fills as the meteor falls), and
+## an enemy can be hit by at most METEOR_HITS_PER_TARGET meteors from one cast, so
+## the ultimate zones an area instead of deleting whoever stands in it.
+const METEOR_SCATTER := 6.5
+const METEOR_RADIUS := 3.8
+const METEOR_STAGGER := 0.14  # seconds between meteors
+const METEOR_FALL_SPEED := 18.0  # starting fall speed; slower than before so the warning is readable
+const METEOR_HITS_PER_TARGET := 2
+
+
 func spawn_barrage(owner_c: Combatant, center: Vector3, count: int, damage: float) -> void:
 	var space := get_world_3d().direct_space_state
+	var cast_id := "meteor:%d:%d" % [owner_c.get_instance_id(), Time.get_ticks_msec()]
+	var color := Color(owner_c.hero.get("color", "#ffffff"))
 	for i in count:
-		var target := center + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
+		var target := center + Vector3(randf_range(-METEOR_SCATTER, METEOR_SCATTER), 0, randf_range(-METEOR_SCATTER, METEOR_SCATTER))
+		# land on the floor under the scatter point, not in mid-air beside a ledge
+		var floor_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(target + Vector3.UP * 4.0, target + Vector3.DOWN * 12.0, Combatant.WORLD_MASK))
+		if not floor_hit.is_empty():
+			target = floor_hit.position
 		# Meteors fall from under any roof above the landing point, so the ultimate works
 		# indoors (Neon Vault's ceiling used to swallow every meteor) and under skywalks.
 		var h := 30.0 + randf_range(0, 8)
 		var roof := space.intersect_ray(PhysicsRayQueryParameters3D.create(target + Vector3.UP, target + Vector3.UP * (h + 1.0), Combatant.WORLD_MASK))
 		if not roof.is_empty():
 			h = maxf(3.0, roof.position.y - target.y - 1.0)
-		# fall time for 30 m/s down plus 16 m/s² gravity; the sideways drift lands on target
-		var t := (-30.0 + sqrt(900.0 + 32.0 * h)) / 16.0
+		# fall time for METEOR_FALL_SPEED down plus 16 m/s² gravity; the sideways drift lands on target
+		var v0 := METEOR_FALL_SPEED
+		var t := (-v0 + sqrt(v0 * v0 + 32.0 * h)) / 16.0
 		var drift := Vector3(randf_range(-5, 5), 0, randf_range(-5, 5)) * (h / 34.0)
 		var start := target + drift + Vector3(0, h, 0)
-		var vel := Vector3(-drift.x / t, -30.0, -drift.z / t)
-		spawn_projectile(owner_c, start, vel, damage, 4.6, false, 16.0, 0.45, "ultimate")
+		var vel := Vector3(-drift.x / t, -v0, -drift.z / t)
+		var delay := i * METEOR_STAGGER
+		telegraph(target, METEOR_RADIUS, color, delay + t)
+		_launch_meteor.call_deferred(owner_c, start, vel, damage, delay, cast_id)
+
+
+func _launch_meteor(owner_c: Combatant, start: Vector3, vel: Vector3, damage: float, delay: float, cast_id: String) -> void:
+	if delay > 0.0:
+		await get_tree().create_timer(delay, false).timeout
+	if state != "playing" or not is_instance_valid(owner_c):
+		return
+	spawn_projectile(owner_c, start, vel, damage, METEOR_RADIUS, false, 16.0, 0.45, "ultimate", cast_id, METEOR_HITS_PER_TARGET)
+
+
+## A danger circle on the ground: outline at full size and a fill that grows until
+## `life` runs out, so you can see where something lands and how long you have.
+func telegraph(at: Vector3, radius: float, color: Color, life: float) -> void:
+	if net and authority:
+		net.fx("warn", [at, radius, color, life])
+	_warn_zones.append([at, radius, Time.get_ticks_msec() / 1000.0 + life])
+	if _headless:
+		return
+	var root := Node3D.new()
+	root.position = at + Vector3(0, 0.08, 0)
+	add_child(root)
+	var warn := color.lerp(Color("ff3b5c"), 0.55)
+	var edge := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 0.12
+	tm.outer_radius = radius
+	tm.rings = 48
+	edge.mesh = tm
+	edge.scale = Vector3(1, 0.2, 1)
+	var em := _fx_material(warn)
+	em.albedo_color.a = 0.95
+	em.no_depth_test = false
+	edge.material_override = em
+	root.add_child(edge)
+	var fill := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = radius
+	cm.bottom_radius = radius
+	cm.height = 0.02
+	cm.radial_segments = 40
+	fill.mesh = cm
+	var fm := _fx_material(warn)
+	fm.albedo_color.a = 0.28
+	fill.material_override = fm
+	fill.scale = Vector3(0.05, 1, 0.05)
+	root.add_child(fill)
+	var tw := create_tween()
+	tw.tween_property(fill, "scale", Vector3(1, 1, 1), maxf(0.05, life))
+	tw.tween_callback(root.queue_free)
 
 
 func spawn_heal_field(owner_c: Combatant, at: Vector3) -> void:
@@ -1250,6 +1357,8 @@ func play_fx(kind: String, args: Array) -> void:
 		"boom":
 			if fx_enabled:
 				Vfx.explosion(self, args[0], args[1], args[2])
+		"warn":
+			telegraph(args[0], args[1], args[2], args[3])
 
 
 func _take_screenshot() -> void:

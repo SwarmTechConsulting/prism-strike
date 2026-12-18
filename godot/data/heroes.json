@@ -104,7 +104,7 @@
         "name": "Shockwave Palm",
         "kind": "slam",
         "cooldown": 9,
-        "detail": "Slams the ground for 45 area damage and shoves enemies back."
+        "detail": "Slams the ground for 45 damage to enemies within seven metres and shoves them back."
       },
       "ultimate": {
         "name": "Iron Hurricane",
@@ -150,7 +150,7 @@
         "cooldown": 15,
         "damage": 9,
         "duration": 8,
-        "detail": "Deploys a hovering drone that fires on enemies for eight seconds."
+        "detail": "Deploys a hovering drone that locks on to enemies in its sight and fires for eight seconds."
       },
       "ultimate": {
         "name": "Starfall Lance",
@@ -194,13 +194,13 @@
         "kind": "orb",
         "cooldown": 10,
         "damage": 65,
-        "detail": "Launches a slow homing orb that bursts for 65 area damage."
+        "detail": "Launches a slow orb that homes on the nearest enemy and bursts for 65 area damage."
       },
       "ultimate": {
         "name": "Meteor Chorus",
         "kind": "barrage",
         "damage": 70,
-        "detail": "Ten meteors rain onto the aim point, each bursting for 70."
+        "detail": "Ten meteors rain around the aim point over about two seconds. Glowing circles mark where each one lands; each bursts for 70, and no enemy is hit by more than two."
       },
       "stats": {
         "impact": 9,
@@ -243,7 +243,9 @@
       "ultimate": {
         "name": "Aegis Bloom",
         "kind": "teamHeal",
-        "detail": "Heals every ally for 160 and grants 60 overshield."
+        "heal": 110,
+        "shield": 60,
+        "detail": "Heals every ally for 110 and grants 60 overshield."
       },
       "stats": {
         "impact": 5,
@@ -281,7 +283,7 @@
         "name": "Snare Mine",
         "kind": "mine",
         "cooldown": 9,
-        "detail": "Drops a proximity mine that detonates for 70 and slows."
+        "detail": "Drops a proximity mine that arms after a second, then detonates for 70 and slows enemies by 40% for two seconds. Enemies close by can see its trigger ring."
       },
       "ultimate": {
         "name": "Cogstorm Turret",

@@ -182,6 +182,21 @@ func flash(color: Color, strength: float, time := 0.16) -> void:
 
 
 ## 0 = solid, 1 = gone. Fades a body out after its death clip.
+## Team rim light over every mesh (see team_rim.gdshader); one material per team.
+static var _rim_mats := {}
+
+
+func set_team_rim(team_color: Color) -> void:
+	var key := team_color.to_html()
+	if not _rim_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://scripts/team_rim.gdshader")
+		m.set_shader_parameter("team_color", team_color)
+		_rim_mats[key] = m
+	for mi in _meshes:
+		mi.material_overlay = _rim_mats[key]
+
+
 func set_dissolve(amount: float) -> void:
 	for m in _meshes:
 		m.transparency = amount
