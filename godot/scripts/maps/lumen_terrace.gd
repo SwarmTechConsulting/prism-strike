@@ -11,6 +11,7 @@ extends MapBase
 ##   centre        control ring around a prism monolith, planters for cover
 ##   perches       a raised platform per side overlooking the centre lane
 ##   escort track  west of the monolith, down the left of the centre lane
+##   launch pads   centre-west up to the skywalk, centre lane up to each perch
 
 const ZONE_RADIUS := 11.0
 const BRIDGE_X := -38.0
@@ -45,6 +46,8 @@ func _build_layout() -> void:
 		_mid_ring(side)
 		_perch(side)
 		_colonnade_half(side)
+		_pads(side)
+		_greenery(side)
 	_skywalk()
 	_centre()
 
@@ -133,6 +136,24 @@ func _skywalk() -> void:
 	for sx: int in [1, -1]:
 		_trim(Vector3(x + 3.52 * sx, BRIDGE_TOP - 0.42, 0), Vector3(0.06, 0.06, 56), CYAN, 4.0)
 	_trim(Vector3(-29.45, BRIDGE_TOP - 0.42, 0), Vector3(0.06, 0.06, 8), CYAN, 4.0)
+
+
+## Launch pads: one from the west of the centre up onto the skywalk, one from the
+## centre lane up onto the perch, so high ground is a quick jump, not a long walk.
+func _pads(side: int) -> void:
+	_launch_pad(Vector3(-21, 0, 8 * side), Vector3(-37, BRIDGE_TOP, 8 * side), 2.5)
+	_launch_pad(Vector3(13, 0, 27 * side), Vector3(13, 3, 38 * side), 2.0, VIOLET)
+
+
+## Blossom trees behind the skywalk and on the east flank, and team banners on
+## the spawn fronts.
+func _greenery(side: int) -> void:
+	for at in [Vector3(-46, 0, 8), Vector3(-46, 0, 21), Vector3(45, 0, 36)]:
+		_tree(Vector3(at.x, 0, at.z * side), 7.5 + absf(at.z) * 0.04)
+	var team: String = "blue" if side == 1 else "red"
+	var face := Basis(Vector3.UP, PI) if side == 1 else Basis()
+	for x in [-15.0, 15.0]:
+		SceneryKit.banner(region, Vector3(x, 5.7, 46.0 * side - 0.62 * side), face, Vector2(3.0, 4.2), TEAM_GLOW[team])
 
 
 func _skywalk_end(side: int) -> void:
@@ -297,9 +318,25 @@ func _build_scenery() -> void:
 		_scenery.add_child(ring)
 
 	_skyline(7)
+	_city_life()
 	# Two curved white stadium shells with glowing seams, echoing the arena.
 	_stadium_shell(Vector3(-300, -40, -260), 120.0)
 	_stadium_shell(Vector3(340, -50, 200), 95.0)
+
+
+## Holo billboards floating over the city and two airships circling the arena.
+func _city_life() -> void:
+	var ads := [
+		[20.0, 130.0, 18.0, 0, "PRISM LEAGUE"], [80.0, 150.0, 30.0, 2, "LUMEN CITY"], [140.0, 125.0, 12.0, 1, "SEASON ONE"],
+		[205.0, 160.0, 36.0, 0, "STAY BRIGHT"], [262.0, 135.0, 20.0, 2, "HALO TRANSIT"], [322.0, 150.0, 26.0, 1, "LIVE TONIGHT"],
+	]
+	for i in ads.size():
+		var a: Array = ads[i]
+		var col_a: Color = [CYAN, MAGENTA, VIOLET][i % 3]
+		var col_b: Color = [MAGENTA, VIOLET, CYAN][i % 3]
+		SceneryKit.billboard(_scenery, polar(a[1], a[0], a[2]), Vector3.ZERO, Vector2(34, 17), a[3], col_a, col_b, a[4], float(i), _mat("panel_far"))
+	SceneryKit.airship(_scenery, 150.0, 42.0, 170.0, 0.0, 44.0, _mat("panel_far"), CYAN, MAGENTA, 3.0)
+	SceneryKit.airship(_scenery, 210.0, 62.0, 240.0, PI, 56.0, _mat("panel_far"), MAGENTA, VIOLET, 7.0)
 
 
 func _zone_ring() -> void:

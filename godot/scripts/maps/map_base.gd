@@ -34,6 +34,13 @@ var fly_target := Vector3(0, 2, 0)
 ## Fixed overview camera for screenshots: from, to.
 var overview := [Vector3(60, 42, 78), Vector3(0, 0, 8)]
 
+## Launch pads (LaunchPad nodes), checked by Combatant.move_with.
+var launch_pads: Array[LaunchPad] = []
+
+## Leaf palettes for planters and trees (SceneryKit.PALETTES).
+var foliage := "mint"
+var tree_foliage := "blossom"
+
 var region: NavigationRegion3D
 var _scenery: Node3D
 var _mats := {}
@@ -329,7 +336,7 @@ func _ramp(top_edge: Vector3, dir: Vector3, length: float, rise: float, width: f
 	var basis := Basis.looking_at(foot - top_line, Vector3.UP)
 	var slab_len := top_line.distance_to(foot)
 	var centre := (top_line + foot) * 0.5 - basis.y * 0.15
-	_body(Transform3D(basis, centre), Vector3(width, 0.3, slab_len), mat if mat else _mat("hex"))
+	_body(Transform3D(basis, centre), Vector3(width, 0.3, slab_len), mat if mat else _mat("tread"))
 	var side := dir.cross(Vector3.UP).normalized()
 	for s: int in [1, -1]:
 		var strip := MeshInstance3D.new()
@@ -341,6 +348,22 @@ func _ramp(top_edge: Vector3, dir: Vector3, length: float, rise: float, width: f
 		region.add_child(strip)
 
 
+## A launch pad at `at` that throws bodies along an arc peaking `apex` metres
+## above the higher end, landing on `to`. A one-way navigation link lets bots
+## path through it.
+func _launch_pad(at: Vector3, to: Vector3, apex := 2.5, color := CYAN) -> LaunchPad:
+	var pad := LaunchPad.new()
+	pad.setup(at, to, apex, color, DisplayServer.get_name() == "headless")
+	region.add_child(pad)
+	launch_pads.append(pad)
+	var link := NavigationLink3D.new()
+	link.bidirectional = false
+	link.start_position = at
+	link.end_position = to
+	region.add_child(link)
+	return pad
+
+
 ## Waist-high glass railing with a metal cap, standing on `base`.
 func _rail(base: Vector3, footprint: Vector3, rot := Vector3.ZERO) -> void:
 	var size := Vector3(maxf(footprint.x, 0.1), 1.0, maxf(footprint.z, 0.1))
@@ -348,31 +371,47 @@ func _rail(base: Vector3, footprint: Vector3, rot := Vector3.ZERO) -> void:
 	_deco(base + Vector3(0, 1.03, 0), Vector3(size.x + 0.08, 0.07, size.z + 0.08), _mat("metal"), rot)
 
 
-## Planter box with low-poly shrubs: cover about chest height.
+## Planter box with a lawn and puffy shrubs that sway in the wind: cover about
+## chest height. The collider covers the shrubs too, so cover is honest.
 func _planter(at: Vector3, size: Vector3, rot_y := 0.0) -> void:
 	var box_h := size.y * 0.7
 	var rot := Vector3(0, rot_y, 0)
 	_box(Vector3(at.x, at.y + box_h * 0.5, at.z), Vector3(size.x, box_h, size.z), _mat("panel"), rot)
 	_trim(Vector3(at.x, at.y + box_h + 0.01, at.z), Vector3(size.x + 0.02, 0.03, size.z + 0.02), VIOLET, 2.0, rot)
-	# Shrubs add the remaining height to the collider so cover is honest.
 	_collider(Vector3(at.x, at.y + box_h + (size.y - box_h) * 0.5, at.z), Vector3(size.x - 0.3, size.y - box_h, size.z - 0.3), rot)
-	var n := maxi(1, int(size.x * size.z / 3.0))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(at.x * 31.0 + at.z * 17.0)
 	var basis := Basis.from_euler(rot)
-	for i in n:
-		var bush := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		var r := rng.randf_range(0.45, 0.7)
-		sm.radius = r
-		sm.height = r * 1.6
-		sm.radial_segments = 7
-		sm.rings = 4
-		bush.mesh = sm
-		bush.material_override = _mat("leaf_a" if i % 2 == 0 else "leaf_b")
-		var local := Vector3(rng.randf_range(-size.x * 0.5 + r, size.x * 0.5 - r), 0, rng.randf_range(-size.z * 0.5 + r, size.z * 0.5 - r))
-		bush.position = at + basis * local + Vector3(0, box_h + r * 0.5, 0)
-		region.add_child(bush)
+	var seed_value := int(at.x * 31.0 + at.z * 17.0 + at.y * 7.0)
+	if not SceneryKit.enabled:
+		return
+	# lawn inset into the top of the box, then grass and shrubs on it
+	var lawn := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(size.x - 0.16, 0.04, size.z - 0.16)
+	lawn.mesh = lm
+	lawn.material_override = _mat("soil")
+	lawn.transform = Transform3D(basis, at + Vector3(0, box_h + 0.01, 0))
+	region.add_child(lawn)
+	var top := at + Vector3(0, box_h + 0.02, 0)
+	SceneryKit.grass(region, top, basis, size.x - 0.25, size.z - 0.25, 0.32, seed_value)
+	SceneryKit.shrubs(region, top, basis, size.x - 0.2, size.z - 0.2, size.y - box_h + 0.35, foliage, seed_value)
+
+
+## A tree in a round planter, with a trunk collider (canopies sit above head height).
+func _tree(at: Vector3, height: float, palette := "") -> void:
+	_cylinder(at + Vector3(0, 0.3, 0), 1.3, 0.6, _mat("panel"), 24)
+	_floor_ring(at + Vector3(0, 0.61, 0), 1.3, VIOLET, 2.0, 0.05)
+	if SceneryKit.enabled:
+		var soil := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.2
+		cm.bottom_radius = 1.2
+		cm.height = 0.04
+		soil.mesh = cm
+		soil.material_override = _mat("soil")
+		soil.position = at + Vector3(0, 0.6, 0)
+		region.add_child(soil)
+		SceneryKit.grass(region, at + Vector3(0, 0.61, 0), Basis(), 1.6, 1.6, 0.3, int(at.x * 13.0 + at.z * 7.0))
+	SceneryKit.tree(_scenery, region, at + Vector3(0, 0.6, 0), height, palette if palette != "" else tree_foliage, int(at.x * 11.0 - at.z * 5.0), _mat("bark"))
 
 
 func _scenery_trim(center: Vector3, size: Vector3, color: Color) -> void:
@@ -548,9 +587,51 @@ func _mat(kind: String) -> StandardMaterial3D:
 			m.clearcoat_enabled = true
 			m.clearcoat = 0.5
 		"panel_far":
-			m.albedo_color = Color("ece6fb")
-			m.roughness = 0.3
+			# the megastructure below and around the decks: formwork concrete, washed pearl
+			if MaterialLibrary.has("concrete"):
+				_textured(m, "concrete", 7.0)
+				m.albedo_color = Color("f1ecfb")
+			else:
+				m.albedo_color = Color("ece6fb")
+				m.roughness = 0.3
 			m.metallic = 0.15
+		"tread":
+			if MaterialLibrary.has("tread"):
+				MaterialLibrary.apply(m, "tread", 1.6, true, true)
+				m.albedo_color = Color("dcd4f2")
+			else:
+				_textured(m, "hex", 2.0)
+				m.albedo_color = Color("e4ddf7")
+		"dark_tread":
+			if MaterialLibrary.has("tread"):
+				MaterialLibrary.apply(m, "tread", 1.4, true, true)
+				m.albedo_color = Color("4a4270")
+			else:
+				_textured(m, "hex", 2.0)
+				m.albedo_color = Color("4a4270")
+				m.metallic = 0.4
+		"marble":
+			if MaterialLibrary.has("marble"):
+				MaterialLibrary.apply(m, "marble", 5.0)
+				m.albedo_color = Color("f6f2ff")
+				m.clearcoat_enabled = true
+				m.clearcoat = 0.6
+			else:
+				_textured(m, "hex", 2.0)
+				m.albedo_color = Color("e4ddf7")
+		"soil":
+			if MaterialLibrary.has("grass"):
+				MaterialLibrary.apply(m, "grass", 1.5)
+				m.albedo_color = Color("b9d8c0")
+			else:
+				m.albedo_color = Color("2f5a46")
+			m.roughness = 0.95
+		"bark":
+			if MaterialLibrary.has("bark"):
+				MaterialLibrary.apply(m, "bark", 1.2, false)
+				m.albedo_color = Color("ece4f4")
+			else:
+				m.albedo_color = Color("d9d0e6")
 		"metal":
 			_textured(m, "metal", 4.0)
 			m.metallic = 0.55
@@ -576,12 +657,6 @@ func _mat(kind: String) -> StandardMaterial3D:
 			m.uv1_triplanar = true
 			m.uv1_world_triplanar = true
 			m.uv1_scale = Vector3.ONE / 48.0
-		"leaf_a":
-			m.albedo_color = Color("4fb98a")
-			m.roughness = 0.8
-		"leaf_b":
-			m.albedo_color = Color("7fd6a6")
-			m.roughness = 0.8
 		# indoor neon set (Neon Vault)
 		"dark_floor":
 			if MaterialLibrary.has("terrazzo"):
@@ -607,9 +682,16 @@ func _mat(kind: String) -> StandardMaterial3D:
 			m.albedo_color = Color("4a4270")
 			m.metallic = 0.4
 		"stage":
-			_textured(m, "hex", 1.5)
-			m.albedo_color = Color("8f86c4")
-			m.metallic = 0.5
+			if MaterialLibrary.has("marble_dark"):
+				MaterialLibrary.apply(m, "marble_dark", 4.0)
+				m.albedo_color = Color("b4a8e8")
+				m.metallic = 0.2
+				m.clearcoat_enabled = true
+				m.clearcoat = 0.8
+			else:
+				_textured(m, "hex", 1.5)
+				m.albedo_color = Color("8f86c4")
+				m.metallic = 0.5
 			m.emission_enabled = true
 			m.emission = Color("6a4cff")
 			m.emission_energy_multiplier = 0.25

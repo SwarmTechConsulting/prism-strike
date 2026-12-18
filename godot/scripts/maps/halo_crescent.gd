@@ -11,6 +11,7 @@ extends MapBase
 ##   spawn rooms  curved rooms against the outer wall, a front door and two side doors
 ##   terraces     four raised balconies (3 m) on the outer wall with ramps down
 ##   escort track around the east side of the ring, past the east bridge
+##   launch pads  four on the inner lane that leap the well onto the hub
 
 const RING_IN := 18.0
 const RING_OUT := 55.0
@@ -73,10 +74,21 @@ func _build_layout() -> void:
 		for deg in TERRACE_DEG:
 			_terrace(deg * side)
 		_cover(side)
+		# trees by the outer wall, either side of the escort end and the far west
+		for deg in [8.0, 172.0]:
+			_tree(polar(51.0, deg * side), 8.0)
+		# team banners on the spawn front
+		var team: String = "blue" if side == 1 else "red"
+		for off in [-9.5, 9.5]:
+			var deg: float = SPAWN_DEG * side + off
+			SceneryKit.banner(region, polar(39.35, deg, 5.6), Basis.looking_at(polar(1.0, deg), Vector3.UP), Vector2(3.0, 4.0), TEAM_GLOW[team])
+		# launch pads on the inner lane that throw you across the well onto the hub
+		for deg in [60.0, 120.0]:
+			_launch_pad(polar(21.0, deg * side), polar(4.4, deg * side), 3.0)
 
 
 func _hub() -> void:
-	_arc(Vector3.ZERO, 0.05, HUB_R, 0, 360, -1.0, 0.0, _mat("hex"))
+	_arc(Vector3.ZERO, 0.05, HUB_R, 0, 360, -1.0, 0.0, _mat("marble"))
 	for span in [[23.0, 157.0], [203.0, 337.0]]:
 		_glass_arc(HUB_R - 0.15, span[0], span[1], 0.0)
 	_arc_trim(Vector3.ZERO, HUB_R, 0, 360, -0.05, CYAN, 3.5, 0.1)
@@ -225,6 +237,7 @@ func _build_scenery() -> void:
 	# the deck's underside: a white bowl that tapers into the megastructure
 	_arc(Vector3.ZERO, RING_IN, RING_OUT + 1.0, 0, 360, -4.0, -1.0, _mat("panel"), false, _scenery)
 	_arc_trim(Vector3.ZERO, RING_OUT + 1.02, 0, 360, -2.5, VIOLET, 3.0, 0.12)
+	_city_life()
 	for i in 4:
 		var r_out := RING_OUT - 4.0 - i * 6.0
 		_arc(Vector3.ZERO, r_out - 7.0, r_out, 0, 360, -14.0 - i * 10.0, -4.0 - i * 10.0, _mat("panel_far"), false, _scenery)
@@ -298,3 +311,18 @@ func _build_scenery() -> void:
 
 	_skyline(11, -90.0, 220.0, 950.0)
 	_stadium_shell(Vector3(-360, -60, 220), 110.0)
+
+
+## Holo billboards between the towers and two airships circling the ring.
+func _city_life() -> void:
+	var ads := [
+		[45.0, 120.0, 14.0, 0, "PRISM LEAGUE"], [110.0, 140.0, 28.0, 1, "HALO CRESCENT"], [170.0, 118.0, 8.0, 2, "SKYWARD"],
+		[235.0, 135.0, 22.0, 0, "SEASON ONE"], [300.0, 125.0, 34.0, 2, "STAY BRIGHT"],
+	]
+	for i in ads.size():
+		var a: Array = ads[i]
+		var col_a: Color = [CYAN, PEARL_GLOW, MAGENTA][i % 3]
+		var col_b: Color = [VIOLET, CYAN, VIOLET][i % 3]
+		SceneryKit.billboard(_scenery, polar(a[1], a[0], a[2]), Vector3.ZERO, Vector2(32, 16), a[3], col_a, col_b, a[4], float(i) + 10.0, _mat("panel_far"))
+	SceneryKit.airship(_scenery, 140.0, 36.0, 180.0, 1.0, 42.0, _mat("panel_far"), CYAN, PEARL_GLOW, 13.0)
+	SceneryKit.airship(_scenery, 200.0, 58.0, 250.0, 4.0, 54.0, _mat("panel_far"), MAGENTA, CYAN, 17.0)

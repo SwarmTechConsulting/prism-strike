@@ -63,6 +63,8 @@ var slide_t := 0.0
 var coyote_t := 0.0
 var jump_buffer_t := 0.0
 var crouching := false
+var _pad_cd := 0.0  # after a launch pad throw, so the same pad can't fire twice
+var _pad_speed := 0.0  # flat speed of the current launch pad flight (0 when not in one)
 
 var kills := 0
 var deaths := 0
@@ -270,6 +272,12 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 				horizontal = horizontal.move_toward(Vector3.ZERO, FRICTION * delta * maxf(horizontal.length(), 4.0))
 			else:
 				horizontal = horizontal.move_toward(target, GROUND_ACCEL * delta)
+		elif _pad_speed > 0.0:
+			# launch pad flight: players can steer a little (bots ride it straight), and
+			# the speed stays the same so the arc still lands
+			if is_player:
+				horizontal += wish * AIR_ACCEL * 0.5 * delta
+			horizontal = horizontal.normalized() * _pad_speed
 		else:
 			# air control: steer, but never accelerate past the current speed cap
 			var cap := maxf(horizontal.length(), target_speed)
@@ -277,6 +285,12 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 			horizontal = horizontal.limit_length(cap)
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
+
+	_pad_cd = maxf(0.0, _pad_cd - delta)
+	if on_floor and _pad_cd <= 0.3:
+		_pad_speed = 0.0
+	if on_floor and _pad_cd <= 0.0 and _check_launch_pads():
+		on_floor = false
 
 	if not on_floor:
 		velocity.y -= GRAVITY * delta
@@ -295,6 +309,25 @@ func move_with(wish: Vector3, want_sprint: bool, want_jump: bool, want_crouch: b
 	if model:
 		model.play_for_speed(flat_speed, delta)
 	_footsteps(flat_speed, delta)
+
+
+## Launch pads: standing on one throws you along its arc (the pad does the looks
+## and sound). Returns true on take-off.
+func _check_launch_pads() -> bool:
+	if game == null or game.get("map") == null:
+		return false
+	for pad: LaunchPad in game.map.launch_pads:
+		if is_instance_valid(pad) and pad.covers(global_position):
+			velocity = pad.launch_from(global_position)
+			slide_t = 0.0
+			dash_t = 0.0
+			coyote_t = 0.0
+			jump_buffer_t = 0.0
+			_fall_speed = 0.0
+			_pad_cd = 0.6
+			_pad_speed = Vector2(velocity.x, velocity.z).length()
+			return true
+	return false
 
 
 ## Footstep, landing and slide sounds. Bots make them too, so you can hear flanks.
@@ -595,6 +628,7 @@ func die(killer: Combatant) -> void:
 		killer.headshot_kills += 1
 	respawn_t = RESPAWN_TIME
 	dash_t = 0.0
+	_pad_speed = 0.0
 	aura_t = 0.0
 	buff_t = 0.0
 	velocity = Vector3.ZERO
