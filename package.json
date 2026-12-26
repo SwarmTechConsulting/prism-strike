@@ -12,7 +12,7 @@
     "test:hub": "node --import ./tests/register.mjs tests/hub.server.test.mjs && node --import ./tests/register.mjs tests/invite.server.test.mjs"
   },
   "dependencies": {
-    "@base44/sdk": "^0.8.67",
+    "@base44/sdk": "^0.8.71",
     "@base44/vite-plugin": "^1.0.56",
     "@hello-pangea/dnd": "^18.0.1",
     "@hookform/resolvers": "^5.9.1",
